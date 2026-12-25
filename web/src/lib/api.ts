@@ -141,10 +141,10 @@ export const api = {
   incident: (id: number) => req<IncidentFile>(`/api/incidents/${id}`),
   hideIncident: (id: number) => req<unknown>(`/api/admin/incidents/${id}/reject`, { method: "POST" }),
   readyDrafts: () => req<{ drafts: ReadyDraft[] }>("/api/admin/incidents/review").then((d) => d.drafts),
-  decideDraft: (d: ReadyDraft, action: "approve" | "refuse" | "comment", note: string) =>
+  decideDraft: (d: ReadyDraft, action: "approve" | "refuse" | "comment", note: string, namesOk: boolean) =>
     req<unknown>(`/api/admin/incidents/${d.incident_id}/review`, {
       method: "POST",
-      body: JSON.stringify({ draft_id: d.id, action, note }),
+      body: JSON.stringify({ draft_id: d.id, action, note, names_ok: namesOk }),
     }),
 
   // The token goes in a header, not the URL: URLs are written to access logs.

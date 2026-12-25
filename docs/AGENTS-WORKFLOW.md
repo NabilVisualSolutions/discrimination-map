@@ -20,8 +20,11 @@ chunk or collected posts
    `possible_duplicates`. The gate merges them; agents do not.
 2. Open every page you cite. A page you could not open is not a source. Never
    write an address you did not visit.
-3. No names of private people, suspects included. No phone numbers, home
-   addresses or account names. Name public offices and organisations.
+3. Name only public figures in their public role, and organisations. Suspects,
+   victims, witnesses and relatives stay unnamed, even when police or media
+   named them. No initials, phone numbers, home addresses or account names.
+   This covers headlines too: they are shown on the incident page. Replace a
+   private name in a `title` with `[name removed]` and leave the rest as it is.
 4. The date is when it happened, not when an article came out. `12.09.2026` is
    12 September. The map refuses an incident dated after its own source.
 5. Say what is not known (`unknowns`). A motive that only the victims or a
@@ -52,7 +55,11 @@ Content-Type: application/json
 | Take work | `POST /api/agent/tasks?role=researcher&n=1` | none. Roles: `researcher`, `investigator`, `checker`, `followup`. A task is yours for 45 minutes |
 | Hand in research | `POST /api/agent/research` | `{incident_id, research}` |
 | Hand in a draft | `POST /api/agent/drafts` | `{incident_id, draft}` |
-| Hand in a check | `POST /api/agent/checks` | `{incident_id, draft_id, verdict: "supported" or "not_supported", notes, opened: [urls]}` |
+| Hand in a check | `POST /api/agent/checks` | `{incident_id, draft_id, verdict: "supported" or "not_supported", notes, opened: [urls], names_ok}` |
+
+`names_ok` is the checker's answer to rule 3, after reading the draft, every
+source title and every finding in `research`. With `false` the gate cannot pass
+the draft; say in `notes` where the name is, without repeating it.
 
 `returned_because` in a task holds the comment of the gate or a volunteer.
 Answer it in the new draft.

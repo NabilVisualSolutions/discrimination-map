@@ -806,7 +806,8 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
                 " AND NOT EXISTS (SELECT 1 FROM incident_drafts c WHERE c.draft_id = d.id)"
                 " ORDER BY d.id LIMIT ?", (agent, now, n))]
             for iid, did, payload in ids:
-                out.append({"incident_id": iid, "draft_id": did, "draft": json.loads(payload)})
+                out.append({"incident_id": iid, "draft_id": did, "draft": json.loads(payload),
+                            "research": _research(conn, iid, did)})
         elif role == "followup":
             for r in conn.execute(
                     "SELECT id, title, category, occurred_on, place, report FROM incidents"
@@ -854,10 +855,11 @@ def _last_note(conn: sqlite3.Connection, incident_id: int) -> Optional[str]:
     return r["detail"] if r else None
 
 
-def _research(conn: sqlite3.Connection, incident_id: int) -> Optional[dict[str, Any]]:
-    """The newest web research on an incident."""
+def _research(conn: sqlite3.Connection, incident_id: int, before: Optional[int] = None) -> Optional[dict[str, Any]]:
+    """The newest web research on an incident, or the one a draft (`before`) was
+    written from: that is what was checked, so later research must not slip in."""
     r = conn.execute("SELECT payload FROM incident_drafts WHERE incident_id = ? AND role = 'researcher'"
-                     " ORDER BY id DESC LIMIT 1", (incident_id,)).fetchone()
+                     " AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT 1", (incident_id, before, before)).fetchone()
     return json.loads(r["payload"]) if r else None
 
 
@@ -905,7 +907,7 @@ def drafts(state: str) -> list[dict[str, Any]]:
             r["comments"] = [dict(c) for c in conn.execute(
                 "SELECT detail AS text, at FROM incident_log WHERE incident_id = ? AND action IN ('return', 'comment', 'pass')"
                 " AND detail != '' ORDER BY id", (r["incident_id"],))]
-            r["research"] = _research(conn, r["incident_id"])
+            r["research"] = _research(conn, r["incident_id"], r["id"])
             r["live"] = conn.execute("SELECT review FROM incidents WHERE id = ?",
                                      (r["incident_id"],)).fetchone()["review"] == "sources_checked"
     return rows
@@ -928,10 +930,12 @@ def pass_gate(incident_id: int, draft_id: int, actor: str, note: str = "") -> No
     with db._conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
         p = _draft_of(conn, incident_id, draft_id, "open")
-        check = conn.execute("SELECT verdict FROM incident_drafts WHERE draft_id = ? ORDER BY id DESC LIMIT 1",
+        check = conn.execute("SELECT verdict, payload FROM incident_drafts WHERE draft_id = ? ORDER BY id DESC LIMIT 1",
                              (draft_id,)).fetchone()
         if check is None or check["verdict"] != "supported":
             raise GateError("needs a separate check that supports it")
+        if not json.loads(check["payload"]).get("names_ok"):
+            raise GateError("the check found a private person's name")
         hosts = {url_key(s["url"]).split("/")[0] for s in p["sources"]}
         need = 2 if p.get("serious") else 1
         if len(hosts) < need:
@@ -962,7 +966,7 @@ def approve(incident_id: int, draft_id: int, actor: str) -> None:
             [(incident_id, s["url"], url_key(s["url"]), s.get("publisher"), s.get("title"), s.get("published_on"),
               s.get("supports")) for s in p["sources"]])
         # Every other page the research found about it is listed too, as a mention.
-        found = (_research(conn, incident_id) or {}).get("findings", [])
+        found = (_research(conn, incident_id, draft_id) or {}).get("findings", [])
         conn.executemany(
             "INSERT OR IGNORE INTO incident_sources (incident_id, url, url_key, publisher, title, published_on)"
             " VALUES (?, ?, ?, ?, ?, ?)",

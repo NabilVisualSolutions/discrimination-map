@@ -125,3 +125,14 @@
 .rw .err { color: var(--red-text); }
 .rw-tick { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; margin: 8px 0; font: 14px/1.45 var(--sans); cursor: pointer; }
 .rw-tick input { flex: none; width: 20px; height: 20px; margin: 0; }
+.rules { padding: 4px 14px 10px; margin: 10px 0; font: 14px/1.5 var(--sans); }
+.rules summary { min-height: 44px; display: flex; align-items: center; font: 700 15px/1.35 var(--display); cursor: pointer; }
+.rules summary::before { content: "▸"; margin-inline-end: 8px; }
+.rules[open] summary::before { content: "▾"; }
+.rules h4 { margin: 8px 0 4px; font: 700 13px var(--sans); color: var(--ink-2); }
+.rules p { margin: 0 0 8px; }
+.rules ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.rules li { display: flex; gap: 10px; margin-bottom: 6px; }
+.rules li span { flex: none; font-weight: 700; }
+.rules-ex { padding-inline-start: 12px; border-inline-start: 2px solid var(--hair); }
+.row-main { min-width: 0; }

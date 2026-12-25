@@ -151,6 +151,9 @@ class CheckBody(BaseModel):
     verdict: Literal["supported", "not_supported"]
     notes: str = Field(min_length=10, max_length=3000)
     opened: list[str] = Field(min_length=1, max_length=12)
+    # Read the draft, the source titles and the research findings: nobody is
+    # named except public figures in their public role, and organisations.
+    names_ok: bool
 
 
 class GateBody(BaseModel):
@@ -163,6 +166,7 @@ class GateBody(BaseModel):
 class VolunteerBody(BaseModel):
     draft_id: int
     action: Literal["approve", "refuse", "comment"]
+    names_ok: bool = False      # the volunteer looked: no private person is named
     note: str = Field(default="", max_length=1000)
 
 
@@ -306,6 +310,8 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         """Approve puts it live, refuse ends it, a comment sends it back to the agents."""
         note = body.note.strip()
         if body.action == "approve":
+            if not body.names_ok:
+                raise HTTPException(status_code=422, detail="confirm that no private person is named")
             _run(incidents.approve, incident_id, body.draft_id, user["email"])
         elif body.action == "refuse":
             _run(incidents.refuse, incident_id, body.draft_id, user["email"], note)
@@ -376,7 +382,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
     @r.post("/api/agent/checks", status_code=201)
     def agent_check(body: CheckBody, who: str = Depends(require_agent)):
         return {"check_id": _run(incidents.add_draft, body.incident_id, who, "checker",
-                                 {"notes": body.notes, "opened": body.opened}, body.draft_id, body.verdict)}
+                                 {"notes": body.notes, "opened": body.opened, "names_ok": body.names_ok}, body.draft_id, body.verdict)}
 
     # ---- the gate ---------------------------------------------------------- #
 

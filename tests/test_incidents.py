@@ -93,10 +93,10 @@ def submit(iid, d=None, who="hermes-1", researched=True):
     return client.post("/api/agent/drafts", headers=agent(who), json={"incident_id": iid, "draft": d or draft()})
 
 
-def check(iid, did, verdict="supported", who="hermes-2"):
+def check(iid, did, verdict="supported", who="hermes-2", names_ok=True):
     return client.post("/api/agent/checks", headers=agent(who), json={
         "incident_id": iid, "draft_id": did, "verdict": verdict, "notes": "Opened the page, facts match.",
-        "opened": ["https://news.example/halle"]})
+        "opened": ["https://news.example/halle"], "names_ok": names_ok})
 
 
 def gate(iid, **body):
@@ -110,9 +110,9 @@ def volunteer():
     return c
 
 
-def decide(iid, did, action="approve", note="", by=None):
+def decide(iid, did, action="approve", note="", by=None, names_ok=True):
     return (by or volunteer()).post(f"/api/admin/incidents/{iid}/review",
-                                    json={"draft_id": did, "action": action, "note": note})
+                                    json={"draft_id": did, "action": action, "note": note, "names_ok": names_ok})
 
 
 def ready(d=None, **kw):
@@ -669,3 +669,35 @@ def test_no_alert_when_a_link_is_given_and_a_flood_is_capped(monkeypatch):
     for i in range(app_module.ALERTS_PER_HOUR + 5):
         app_module.alert_admins(i, "violence")
     assert len(sent) == app_module.ALERTS_PER_HOUR
+
+
+def test_a_private_name_stops_a_draft_at_the_gate():
+    iid = candidate()["incident_id"]
+    did = submit(iid, draft()).json()["draft_id"]
+    task = client.post("/api/agent/tasks?role=checker", headers=agent("hermes-2")).json()["tasks"][0]
+    assert task["research"]["findings"][0]["title"]           # the checker sees every title that would be public
+    assert check(iid, did, names_ok=False).status_code == 201
+    r = gate(iid, action="pass", draft_id=did)
+    assert r.status_code == 409 and "name" in r.json()["detail"]
+    assert client.post("/api/agent/checks", headers=agent("hermes-2"), json={
+        "incident_id": iid, "draft_id": did, "verdict": "supported", "notes": "Opened the page.",
+        "opened": ["https://news.example/halle"]}).status_code == 422      # the checker must answer
+
+
+def test_research_after_the_check_is_not_published_with_it():
+    iid = candidate()["incident_id"]
+    did = submit(iid, draft()).json()["draft_id"]
+    assert check(iid, did).status_code == 201 and gate(iid, action="pass", draft_id=did).status_code == 200
+    assert research(iid, "hermes-9", title="Unchecked headline", url="https://late.example/1").status_code == 201
+    assert decide(iid, did).status_code == 200
+    page = client.get(f"/api/incidents/{iid}").text
+    assert "Unchecked headline" not in page and "Fire at Halle mosque" in page
+
+
+def test_a_volunteer_confirms_the_names_before_anything_goes_live():
+    iid = candidate()["incident_id"]
+    did = submit(iid, draft()).json()["draft_id"]
+    assert check(iid, did).status_code == 201 and gate(iid, action="pass", draft_id=did).status_code == 200
+    assert decide(iid, did, names_ok=False).status_code == 422
+    assert client.get(f"/api/incidents/{iid}").status_code == 404
+    assert decide(iid, did).status_code == 200

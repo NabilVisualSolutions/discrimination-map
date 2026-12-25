@@ -233,7 +233,7 @@
   </div>
 </div>
 
-<script src="/static/i18n.js?v=20261225a"></script>
+<script src="/static/i18n.js?v=20261225b"></script>
 <script>
 const I = window.DXMAP_I18N_RUNTIME;
 const t = I.t;
@@ -429,6 +429,8 @@ function rewriteReport(tr, r){
   const box = (k, max, rows) => `<label class="meta" style="display:block;margin-top:8px">${esc(t('admin.rw.' + k))}
     <textarea class="editbox" data-rw="${k}" rows="${rows}" maxlength="${max}">${esc(r[k] || '')}</textarea></label>`;
   cell.innerHTML = `<p class="meta">${esc(t('admin.rw.hint'))}</p>
+    <details style="margin:8px 0"><summary>${esc(t('admin.rules.title'))}</summary>
+      ${['yes','no','also','example','doubt'].map(k => `<p class="meta">${esc(t('admin.rules.' + k))}</p>`).join('')}</details>
     ${box('title', 300, 2)}${box('reason', 500, 4)}${box('evidence', 1000, 2)}${box('impact', 1000, 2)}
     <label style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" data-rwtick> <span>${esc(t('admin.rw.tick'))}</span></label>
     <p class="meta" role="alert" data-rwerr></p>

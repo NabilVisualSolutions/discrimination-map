@@ -23,6 +23,7 @@ import { toEntry, type MapEntry } from "./lib/incidents"
 import { CatIcon, ReviewBadge, hasText, lift } from "./lib/ui"
 import { IncidentFile, sourceName } from "./features/incidents/IncidentFile"
 import { RewriteReport, needsRewrite } from "./features/incidents/RewriteReport"
+import { VolunteerRules } from "./features/incidents/VolunteerRules"
 import { VolunteerReview, useReadyDrafts } from "./features/incidents/VolunteerReview"
 
 // Full-screen map. Everything floats over it: a top search/filter bar, a
@@ -836,6 +837,7 @@ export function App() {
 
           {view === "review" && isReviewer && (
             <>
+              <VolunteerRules />
               {(queueQ.isLoading || filedQ.isLoading) && <p className="muted">{t("loadingShort")}</p>}
               {!queueQ.isLoading && !filedQ.isLoading && waiting + queue.length === 0 && <p className="muted">{t("review.empty")}</p>}
               {filed.length > 0 && (

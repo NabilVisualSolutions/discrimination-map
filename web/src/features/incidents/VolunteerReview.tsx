@@ -28,15 +28,17 @@ export const useReadyDrafts = (enabled: boolean) =>
 function Draft({ d, categories, onDecided }: { d: ReadyDraft; categories: Record<string, CategoryMeta>; onDecided: () => void }) {
   const { t, i18n } = useTranslation()
   const [note, setNote] = useState("")
+  const [namesOk, setNamesOk] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
   const p = d.payload
   const act = async (action: "approve" | "refuse" | "comment") => {
     if (action === "comment" && note.trim().length < 3) return setErr(t("vr.needComment"))
+    if (action === "approve" && !namesOk) return setErr(t("vr.needNames"))
     setBusy(true)
     setErr("")
     try {
-      await api.decideDraft(d, action, note.trim())
+      await api.decideDraft(d, action, note.trim(), namesOk)
       onDecided()
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -82,6 +84,10 @@ function Draft({ d, categories, onDecided }: { d: ReadyDraft; categories: Record
       <label className="vr-note">
         {t("vr.commentLabel")}
         <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <label className="rw-tick">
+        <input type="checkbox" checked={namesOk} onChange={(e) => setNamesOk(e.target.checked)} />
+        <span>{t("vr.names")}</span>
       </label>
       {err && <p className="err sm" role="alert">{err}</p>}
       <div className="vr-acts">

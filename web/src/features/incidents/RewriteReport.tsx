@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { VolunteerRules } from "./VolunteerRules"
 import { api, type Report, type Rewrite } from "../../lib/api"
 
 export const needsRewrite = (r: Report) => r.source === "user" && !r.rewritten_at
@@ -45,6 +46,7 @@ export function RewriteReport({ r, onDone, onDecline }: {
   return (
     <div className="rw">
       <p className="muted sm">{t("rw.hint")}</p>
+      <VolunteerRules open={false} />
       {field("title", 2, 300)}
       {field("reason", 4, 500)}
       {field("evidence", 2, 1000)}
