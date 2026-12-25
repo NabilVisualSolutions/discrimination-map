@@ -524,6 +524,7 @@ def test_public_text_carries_no_handles_and_csv_no_formulas():
     lead("=HYPERLINK(1) attack on @someone@social.example in Halle")
     incidents.assign_new()
     r = client.get("/api/incidents/export.csv")
+    assert r.headers["cache-control"] == "private, no-store"
     row = list(csv.reader(io.StringIO(r.text.lstrip("\ufeff"))))[1]
     assert row[3].startswith("'=") and "someone" not in r.text
     iid = listed()["incidents"][0]["id"]
@@ -701,3 +702,28 @@ def test_a_volunteer_confirms_the_names_before_anything_goes_live():
     assert decide(iid, did, names_ok=False).status_code == 422
     assert client.get(f"/api/incidents/{iid}").status_code == 404
     assert decide(iid, did).status_code == 200
+
+
+def test_reports_of_a_hidden_incident_leave_the_public_feed():
+    keep = lead("Moschee in Halle beschmiert, Polizei ermittelt")
+    named = lead("Synagoge in Kiel angegriffen", place="Kiel, DE", lat=54.32, lon=10.13)
+    merged = lead("Angriff auf Bahnhof in Bonn", place="Bonn, DE", lat=50.73, lon=7.1)
+    incidents.assign_new()
+    gate = {"X-Gate-Token": "gate-key"}
+
+    def act(rid, **body):
+        r = client.post(f"/api/gate/incidents/{group_of(rid)}", headers=gate, json=body)
+        assert r.status_code == 200, r.text
+
+    def feed():
+        return {r["id"] for r in client.get("/api/reports").json()["reports"]}
+
+    assert feed() == {keep, named, merged}
+    act(merged, action="merge", into=group_of(named))
+    assert feed() == {keep, named, merged}
+    act(named, action="reject", note="names a private person")
+    assert feed() == {keep}
+    # A reviewer still needs it, to rewrite or dismiss the report itself.
+    assert {named, merged} <= {r["id"] for r in db.list_reports(viewer_is_reviewer=True)}
+    act(named, action="restore")
+    assert feed() == {keep, named, merged}
