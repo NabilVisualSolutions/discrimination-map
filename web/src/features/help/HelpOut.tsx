@@ -1,19 +1,27 @@
-import { useState, type FormEvent } from "react"
+import { Fragment, useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { api } from "../../lib/api"
 import { Honeypot, Turnstile, turnstileEnabled } from "../../lib/botguard"
 import { analyticsAvailable, clearConsent } from "../../lib/analytics"
+import { OfferForm, type Offer } from "./OfferForm"
+
+type Way = "review" | Offer
+const WAYS: Way[] = ["review", "translator", "coder", "organization", "other"]
 
 export function HelpOut({
   me,
   onChanged,
   onGoReview,
+  onReport,
 }: {
   me: { email: string; role: string; verified?: boolean } | null
   onChanged: () => void | Promise<void>
   onGoReview: () => void
+  onReport: () => void
 }) {
   const { t } = useTranslation()
+  // The mailbox check and a sign-in both belong to the review card, so it opens for them.
+  const [way, setWay] = useState<Way | null>(() => (new URLSearchParams(location.search).has("verified") ? "review" : null))
   const [mode, setMode] = useState<"signup" | "signin">("signup")
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -92,7 +100,7 @@ export function HelpOut({
 
   return (
     <>
-      <h3>{t("involved.title")}</h3>
+      <h2>{t("involved.title")}</h2>
 
       {me && isReviewer && (
         <div className="card">
@@ -131,6 +139,37 @@ export function HelpOut({
       )}
 
       {!me && (
+        <>
+          <p>{t("help.intro")}</p>
+          <button type="button" className="way" onClick={onReport}>
+            <b>{t("help.report")}</b>
+            <span>{t("help.reportHint")}</span>
+          </button>
+          {/* the sign-up form is long and follows the list, so the other ways step aside */}
+          {WAYS.filter((w) => way !== "review" || w === "review").map((w) => (
+            <Fragment key={w}>
+              <button
+                type="button"
+                className={`way${way === w ? " on" : ""}`}
+                aria-expanded={way === w}
+                onClick={(e) => {
+                  setWay(way === w ? null : w)
+                  // what opens below the button should be on screen
+                  const el = e.currentTarget
+                  requestAnimationFrame(() => el.scrollIntoView({ block: "start" }))
+                }}
+              >
+                <b>{t(`help.${w}`)}</b>
+                <span>{t(`help.${w}Hint`)}</span>
+              </button>
+              {way === w && w !== "review" && <OfferForm interest={w} />}
+            </Fragment>
+          ))}
+          <p className="muted sm">{t("help.wrongEntry")}</p>
+        </>
+      )}
+
+      {!me && way === "review" && (
         <form className="auth" onSubmit={submit}>
           <div className="auth-tabs">
             <button type="button" className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>

@@ -384,6 +384,7 @@ export function App() {
             await queueQ.refetch()
           }}
           onGoReview={() => setReviewing(true)}
+          onReport={() => report()}
         />
       </div>
     )

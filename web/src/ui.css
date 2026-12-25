@@ -156,6 +156,12 @@ button { color: inherit; }
 .law-count { padding: 0 8px; border-radius: 999px; background: var(--paper-3); color: var(--ink); font-weight: 400; }
 .link-row { display: flex; align-items: center; min-height: 48px; margin: 6px 0; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); color: var(--ink); text-decoration: none; }
 
+.way { display: block; width: 100%; margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); text-align: start; cursor: pointer; }
+.way.on { border-color: var(--cyan); background: var(--paper-3); }
+.way b, .way span { display: block; }
+.way span { color: var(--muted); font-size: 14px; }
+.vr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- detail ---------- */
 .d-head { position: sticky; top: -12px; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: -12px -14px 6px; padding: 4px 8px 4px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .back { display: inline-flex; align-items: center; min-height: 44px; }

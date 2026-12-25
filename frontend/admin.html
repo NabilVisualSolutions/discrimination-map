@@ -86,6 +86,8 @@
     color:var(--muted);font-size:11.5px;cursor:pointer}
   .langbar button.active{color:var(--accent);border-color:var(--accent)}
 </style>
+<link rel="stylesheet" href="/static/site.css?v=20261225c" />
+<script src="/static/theme.js?v=20261225c"></script>
 </head>
 <body>
 
@@ -121,6 +123,14 @@
       · <a href="#" id="logout" data-i18n="login.logout">Log out</a>
     </p>
 
+    <div class="tabs" role="group" id="tabs">
+      <button type="button" data-show="reports" aria-pressed="true" data-i18n="admin.tabReports">Reports</button>
+      <button type="button" data-show="people" aria-pressed="false" data-i18n="admin.tabPeople">People and messages</button>
+      <button type="button" data-show="security" aria-pressed="false" data-i18n="admin.tabSecurity">Security</button>
+    </div>
+    <p class="sub" data-tab="reports"><a href="/" data-i18n="admin.reviewOnMap">Investigated incidents are approved on the map, under “Help out”.</a></p>
+
+    <div data-tab="reports">
     <div class="section" id="waiting" role="status" style="display:none">
       <b id="waitingText"></b>
       <button class="rowbtn ok" id="waitingShow" data-i18n="admin.waitingShow">Show them</button>
@@ -158,7 +168,9 @@
       </div>
     </div>
 
-    <div class="section" id="tfaSection">
+    </div>
+
+    <div class="section" id="tfaSection" data-tab="security" hidden>
       <h2 data-i18n="admin.tfaTitle">Two-step sign-in</h2>
       <p class="sub" data-i18n="admin.tfaIntro"></p>
       <p class="sub"><b id="tfaState"></b></p>
@@ -180,6 +192,7 @@
       <div class="err" id="tfaMsg" style="display:none"></div>
     </div>
 
+    <div data-tab="people" hidden>
     <div class="section" id="usersSection" style="display:none">
       <h2 data-i18n="admin.usersTitle">Users</h2>
       <p class="sub" data-i18n="admin.usersSub">Invite a user and assign their role. VERIFIER can verify/dismiss reports. ADMIN can also manage users and permanently delete reports.</p>
@@ -230,10 +243,11 @@
         <tbody id="appRows"></tbody>
       </table>
     </div>
+    </div>
   </div>
 </div>
 
-<script src="/static/i18n.js?v=20261225b"></script>
+<script src="/static/i18n.js?v=20261225c"></script>
 <script>
 const I = window.DXMAP_I18N_RUNTIME;
 const t = I.t;
@@ -609,6 +623,15 @@ async function loadApplications(){
     }));
   });
 }
+
+// ---------------- tabs ----------------
+function showTab(name){
+  document.querySelectorAll('[data-tab]').forEach(el => el.hidden = el.dataset.tab !== name);
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.show === name));
+}
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.show)));
+// "Show them" on the waiting banner is about reports.
+document.getElementById('waitingShow').addEventListener('click', () => showTab('reports'));
 
 // ---------------- boot ----------------
 (async function boot(){
