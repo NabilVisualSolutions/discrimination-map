@@ -11,12 +11,16 @@ const RTL: Locale[] = ["ar"]
 
 const stored = (typeof localStorage !== "undefined" && localStorage.getItem("lang")) as Locale | null
 const urlLang = new URLSearchParams(location.search).get("lang") as Locale | null
+// A choice made here wins; otherwise the browser's own language, else English.
+const fromBrowser = (typeof navigator !== "undefined" ? (navigator.languages ?? [navigator.language]) : [])
+  .map((l) => l?.slice(0, 2).toLowerCase() as Locale)
+  .find((l) => LOCALES.includes(l))
 const initial: Locale =
   urlLang && LOCALES.includes(urlLang)
     ? urlLang
     : stored && LOCALES.includes(stored)
       ? stored
-      : "en"
+      : (fromBrowser ?? "en")
 
 void i18n.use(initReactI18next).init({
   resources: { en: { t: en }, de: { t: de }, fr: { t: fr }, ar: { t: ar } },

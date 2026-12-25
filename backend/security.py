@@ -296,8 +296,9 @@ def _page_policy() -> str:
         "img-src 'self' data: blob: https:",
         # Fonts are self-hosted (served from /static), no font service is allowed.
         "font-src 'self' data:",
-        # Satellite tiles come from our own /tiles/sat proxy (same origin), so no NASA host is listed.
-        "connect-src 'self' https://tiles.openfreemap.org https://*.amplitude.com",
+        # Map background and satellite tiles come from our own /tiles/ proxies (same origin),
+        # so neither OpenFreeMap nor NASA is listed.
+        "connect-src 'self' https://*.amplitude.com",
         "worker-src 'self' blob:",
         f"frame-src 'self'{turnstile} {_preview_frame_hosts()}",
         "form-action 'self'",

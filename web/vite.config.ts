@@ -13,6 +13,7 @@ export default defineConfig({
     port: 5180,
     proxy: {
       "/api": { target: "http://127.0.0.1:8020", changeOrigin: true },
+      "/tiles": { target: "http://127.0.0.1:8020" },
     },
   },
   build: { outDir: "dist", sourcemap: true },

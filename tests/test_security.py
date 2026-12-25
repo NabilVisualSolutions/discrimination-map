@@ -215,8 +215,8 @@ def test_connect_src_allows_only_the_known_tile_hosts():
     csp = security.content_security_policy()
     connect = next(d for d in csp.split("; ") if d.startswith("connect-src"))
     hosts = [h for h in connect.split()[1:] if h.startswith("https://")]
-    # OpenFreeMap vector tiles, Amplitude after consent. Satellite tiles are same-origin (/tiles/sat).
-    assert hosts == ["https://tiles.openfreemap.org", "https://*.amplitude.com"]
+    # Amplitude after consent. Map and satellite tiles are same-origin (/tiles/).
+    assert hosts == ["https://*.amplitude.com"]
     assert "nasa.gov" not in csp
 
 

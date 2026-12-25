@@ -30,7 +30,7 @@ Full rsync+build+up command sequence is in `deploy/DEPLOY-DXMAP.md` — copy it 
 
 `map.nabilvs.com` is Cloudflare-proxied. `/static/*` (i18n.js, awareness-data.js) gets `max-age=14400` and edge-caches — a deploy's JS changes are invisible to visitors for up to 4h without a cache-bust. The available Cloudflare API token is read-only; there is no working purge-cache path.
 
-**Pattern:** every HTML file that includes `/static/i18n.js` or `/static/awareness-data.js` carries a `?v=YYYYMMDDx` query string. Bump the letter suffix on every deploy that changes either file, across **all 6 files**: `index.html`, `admin.html`, `guide.html`, `awareness.html`, `privacy.html`, `terms.html`. A fresh version string is a new cache key (`cf-cache-status: MISS`), guaranteeing the new content is what gets served. `/` itself is `cf-cache-status: DYNAMIC` (never cached), so only the two `/static/*.js` files need this.
+**Pattern:** every HTML file that includes `/static/i18n.js` or `/static/awareness-data.js` carries a `?v=YYYYMMDDx` query string. Bump the letter suffix on every deploy that changes either file, across **all 6 files**: `index.html`, `admin.html`, `guide.html`, `awareness.html`, `privacy.html`, `terms.html`. `site.css` and `theme.js` (the shared look of the plain pages) carry the same `?v=`; bump them the same way. `frontend/index.html` is now the built app and needs no query string (its assets are hashed). A fresh version string is a new cache key (`cf-cache-status: MISS`), guaranteeing the new content is what gets served. `/` itself is `cf-cache-status: DYNAMIC` (never cached), so only the two `/static/*.js` files need this.
 
 ## Report lifecycle — read before touching visibility logic
 
@@ -62,7 +62,7 @@ Ingress-style: every point in a category joins one connected network via a minim
 
 `CATEGORIES` in `backend/lawref.py`: 10 Germany/StGB-specific (drive `_INDICATORS` regex classification + `STATUTES`), 9 broader global (UI-only), 1 `solidarity_event` (UI-only, star icon not dot, explicitly excluded from `SENSITIVE_CATEGORIES`). Adding a category is free-text on `reports.category` — no migration needed, just add the dict entry + i18n key (`cat.<key>`) in all 4 languages.
 
-`SENSITIVE_CATEGORIES` (`sexual_violence`, `harassment`) get a wider radius (5 km instead of 500 m) when the reporter chose to blur; the report form preselects blurring for them.
+`SENSITIVE_CATEGORIES` (`sexual_violence`, `harassment`) get a wider radius (5 km instead of 500 m) when the reporter chose to blur. The report form asks exact spot or area and preselects nothing, for any category.
 
 ## Local dev
 
