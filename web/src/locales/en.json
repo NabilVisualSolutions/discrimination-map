@@ -232,7 +232,7 @@
   "ip.tabData": "Data and charts",
   "ip.tabList": "Incidents and NVS reports",
   "ip.back": "Back to the map",
-  "ip.caveat": "These numbers show what we collected, not how often such incidents happen. More posts in one language or place mean more entries. Most entries are unchecked leads. Entries without a known place are counted here, but they are not on the map. Their text stays hidden until someone has checked it.",
+  "ip.caveat": "These numbers show what we collected, not how often such incidents happen. More posts in one language or place mean more entries. Most entries are unchecked leads. Software sorts out posts that are not about an incident, and it can be wrong. Entries without a known place are not on the map, and their text stays hidden until someone has checked it.",
   "ip.csv": "Download CSV",
   "ip.error": "Could not load the data. Please try again.",
   "ip.retry": "Try again",

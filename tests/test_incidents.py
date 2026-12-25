@@ -829,6 +829,8 @@ def test_incidents_without_a_place_are_on_the_research_page_but_not_on_the_map()
     filed = lead("Someone told us, no place given", place=None, lat=None, lon=None, source="user")
     incidents.assign_new()
     ids = lambda **p: {x["id"] for x in listed(**p)["incidents"]}
+    assert ids() == {group_of(here)}, "nobody has judged yet that it is an incident"
+    incidents.sort_leads({group_of(nowhere): "real"}, "agent:a")
     assert ids() == {group_of(here), group_of(nowhere)}, "a person's own report still waits for a reviewer"
     assert ids(placed="no") == {group_of(nowhere)} and ids(placed="yes") == {group_of(here)}
     assert client.get("/api/incidents?placed=maybe").status_code == 422
@@ -862,3 +864,40 @@ def test_a_lead_without_a_place_does_not_change_an_incident_that_has_one():
     with db._conn() as conn:
         conn.execute("UPDATE reports SET incident_id = ? WHERE id = ?", (group_of(a), b))
     assert client.get(f"/api/incidents/{group_of(a)}").json() == was
+
+
+def test_the_research_page_lists_real_incidents_only():
+    a, b, c = (lead(t, place=None, lat=None, lon=None) for t in
+               ("Swastika painted on a school wall", "Politicians are all the same", "Something about yesterday"))
+    here, opinion = lead("Moschee in Halle beschmiert"), lead("Why I dislike Bielefeld", place="Bielefeld, DE")
+    context = lead("General post", category="far_right_mention", place=None, lat=None, lon=None)
+    filed = lead("A neighbour insulted me in Hof", source="user", place="Hof, DE")
+    incidents.assign_new()
+    assert client.get("/api/agent/sorting").status_code == 401
+    given = client.get("/api/agent/sorting", headers=agent()).json()["items"]
+    assert {i["incident_id"] for i in given} == {group_of(x) for x in (a, b, c, here, opinion)}
+    assert group_of(filed) not in {i["incident_id"] for i in given}, "agents do not judge what a person filed"
+    assert any("Swastika" in p["title"] for i in given for p in i["posts"])
+    assert client.get("/api/agent/sorting", headers=agent()).json()["items"] == [], "handed out once"
+
+    send = lambda path, head, **v: client.post(path, headers=head, json={
+        "items": [{"incident_id": i, "verdict": w} for i, w in v["v"].items()]})
+    r = send("/api/agent/sorting", agent(), v={group_of(a): "real", group_of(b): "not", group_of(c): "unsure",
+                                              group_of(opinion): "not", 999999: "real"})
+    assert r.status_code == 201 and r.json()["stored"] == 4
+    ids = lambda: {x["id"] for x in listed(context="true")["incidents"]}
+    assert ids() == {group_of(a), group_of(here), group_of(filed)}
+    assert "verdict" not in client.get("/api/incidents").text
+    s = client.get("/api/incidents/stats?context=true").json()
+    assert s["total"] == s["all_total"] == 3
+    csv_text = client.get("/api/incidents/export.csv?context=true").text
+    assert f"/incidents/{group_of(a)}" in csv_text and f"/incidents/{group_of(opinion)}\r" not in csv_text
+    # The map is not touched, and agents do not research what is no incident.
+    assert group_of(opinion) in {p["id"] for p in client.get("/api/incidents/map").json()["incidents"]}
+    assert group_of(opinion) not in {t["incident_id"] for t in incidents.claim("agent:a", "researcher", 20)}
+
+    # An agent cannot change a judgement, the gate can.
+    assert send("/api/agent/sorting", agent(), v={group_of(b): "real"}).json()["stored"] == 0
+    assert send("/api/gate/sorting", agent(), v={group_of(b): "real"}).status_code == 401
+    assert send("/api/gate/sorting", GATE, v={group_of(b): "real"}).json()["stored"] == 1
+    assert group_of(b) in ids()
