@@ -32,6 +32,7 @@ import httpx
 
 import db
 import geolocate
+import incidents
 import lawref
 import rssfeeds
 
@@ -659,6 +660,8 @@ async def heartbeat_once() -> None:
     if pending:
         # Off the critical path; won't block other requests or the loop.
         await asyncio.to_thread(_geocode_pending, pending, GEOCODE_BUDGET)
+    # After geocoding, so a lead is grouped with its place known.
+    await asyncio.to_thread(incidents.assign_new)
     STATE["last_beat"] = int(time.time())
     STATE["beat_count"] += 1
 

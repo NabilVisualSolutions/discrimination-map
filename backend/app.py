@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import logging
 import os
 import re
 import secrets
@@ -20,18 +21,22 @@ from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, Header, HTTPExcep
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 import agent
 import auth
 import db
 import google_login
+import incident_routes
+import incidents
 import lawref
 import mailer
 import security
 import selfcheck
 import tiles
 import totp
+
+log = logging.getLogger("dxmap")
 
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
 ENV = os.environ.get("DXMAP_ENV", "prod")  # secure by default; dev must be asked for
@@ -55,6 +60,9 @@ async def lifespan(app: FastAPI):
     """Init DB, bootstrap the first admin, start the heartbeat + self-check loops."""
     db.init_db()
     auth.bootstrap_admin()
+    # Group what is stored but not yet grouped. In a thread: the first run after
+    # an upgrade covers every stored lead, and the site must answer meanwhile.
+    _tasks.append(asyncio.create_task(asyncio.to_thread(incidents.backfill)))
     # DXMAP_AGENT=off: no scraping (local review against a copied database,
     # or while production is under attack and the feeds are being gamed).
     if os.environ.get("DXMAP_AGENT", "on").lower() != "off":
@@ -255,8 +263,8 @@ class UserReport(BotFields):
     lon: float = Field(ge=-180, le=180)
     show_exact: bool = Field(
         default=False,
-        description="Reporter asks to show the exact spot. Only takes effect once "
-                    "a person has verified the report. Default: blurred.")
+        description="True: show the exact spot once a person has verified the report. "
+                    "False: keep it blurred. The report form sends the reporter's choice.")
     occurred_at: int | None = Field(
         default=None,
         description="Unix seconds — when the incident happened (may be in the past). "
@@ -299,6 +307,7 @@ class UserReport(BotFields):
 SENSITIVE_CATEGORIES = {"sexual_violence", "harassment"}
 SENSITIVE_FUZZ_RADIUS_M = 5000
 DEFAULT_FUZZ_RADIUS_M = 500
+DISTRICT_FUZZ_RADIUS_M = 2000   # a private home or a shelter found by an agent
 
 
 # @user and @user@instance.tld, not an e-mail address (a word character
@@ -327,6 +336,35 @@ def _is_solidarity_only(category: str) -> bool:
     return bool(tokens) and all(t == "solidarity_event" for t in tokens)
 
 
+def _public_point(key: int, category: str, lat: float, lon: float, *, filed: bool,
+                  asked_exact: bool = False, private_place: bool = False) -> tuple[float, float, bool]:
+    """
+    Coordinates as the public may see them, and whether they were blurred. One
+    rule for the report feed and the incident pages, keyed on the same id, so
+    comparing the two never narrows a location down.
+
+    Owner decision 2026-12-25: a location is shown in place, not blurred,
+    unless the person who filed the report chose to blur it.
+      * Filed by a person: their choice (`show_exact`, which a reviewer can
+        change). Reports from before that date were filed under "blurred unless
+        you ask", so an old report without the request stays blurred.
+      * Collected or investigated, so nobody was there to choose: in place,
+        except private homes and shelters, and sexual violence and harassment,
+        which stay at district level.
+    """
+    sensitive = security.is_sensitive(category)
+    if filed:
+        exact = asked_exact or (not sensitive and _is_solidarity_only(category))
+    else:
+        exact = not sensitive and not private_place
+    if exact:
+        return lat, lon, False
+    radius = (SENSITIVE_FUZZ_RADIUS_M if sensitive else DISTRICT_FUZZ_RADIUS_M if private_place
+              else DEFAULT_FUZZ_RADIUS_M)
+    lat, lon = db.fuzz_coords(key, lat, lon, radius_m=radius)
+    return lat, lon, True
+
+
 ANON_EDIT_WINDOW_SECONDS = int(os.environ.get("DXMAP_ANON_EDIT_WINDOW", str(60 * 60)))
 
 
@@ -340,11 +378,9 @@ def get_reports(
 ):
     """
     Return recent reports. By default only mapped (located) ones.
-    Every located report gets its coordinates blurred (500 m) for anyone not
-    logged in as ADMIN/VERIFIER, verified or not, so no public pin can point
-    at a real address. Sensitive categories (sexual violence, harassment)
-    are blurred wider (5 km). Only a pure solidarity event keeps its real
-    place. Logged-in moderators see the real location to review it.
+    Which coordinates the public sees is decided by _public_point: in place,
+    unless the reporter chose to blur. Logged-in moderators always see the
+    real location to review it.
 
     Optional `as_of` (unix timestamp): only return reports with
     created_at <= as_of. Enables server-side timeline filtering so clients
@@ -366,24 +402,40 @@ def get_reports(
             r["body"] = _strip_handles(r.get("body"))
             if r["lat"] is None or r["lon"] is None:
                 continue
-            sensitive = security.is_sensitive(r["category"])
-            # Public pins are blurred by default. The exact spot shows only
-            # when the reporter asked for it (or a reviewer set it) AND a
-            # person has verified the report. Same rule for every category,
-            # sensitive ones included (owner decision 2026-11-14). A pure
-            # solidarity event (a public rally) keeps its place as before,
-            # unless sensitive.
-            exact = (r.get("show_exact") and r.get("human_verified")) or (
-                not sensitive and _is_solidarity_only(r["category"]))
-            if not exact:
-                radius = SENSITIVE_FUZZ_RADIUS_M if sensitive else DEFAULT_FUZZ_RADIUS_M
-                r["lat"], r["lon"] = db.fuzz_coords(r["id"], r["lat"], r["lon"], radius_m=radius)
+            r["lat"], r["lon"], blurred = _public_point(
+                r["id"], r["category"], r["lat"], r["lon"], filed=r["source"] == "user",
+                asked_exact=bool(r.get("show_exact") and r.get("human_verified")))
+            if blurred:
                 r["fuzzed"] = True
     return {"reports": reports}
 
 
+_LINK_RE = re.compile(r"https?://\S|\bwww\.\S", re.I)
+ALERTS_PER_HOUR = 20    # a flood of reports must not become a flood of mail
+
+
+def alert_admins(report_id: int, category: str) -> int:
+    """
+    Tell the admins that a person filed a report with no link: nobody but them
+    can check it, and it stays private until they act. The mail names the file
+    number and category only. What the person wrote, and where, stays in the
+    console, because mail passes through servers that are not ours.
+    """
+    if security.limiter.hit("report-alert", ALERTS_PER_HOUR, 3600):
+        log.warning("report alert for #%s skipped: over %s this hour", report_id, ALERTS_PER_HOUR)
+        return 0
+    to = [a.strip() for a in os.environ.get("DXMAP_NOTIFY_EMAIL", "").split(",") if a.strip()]
+    to = to or [u["email"] for u in db.list_users() if u["role"] == "ADMIN"]
+    text = (f"A person filed report #{report_id} without a link.\n"
+            f"Category: {category}\n\n"
+            "It is not on the map yet. Review it here:\n"
+            f"{PUBLIC_URL}/admin?status=pending\n\n"
+            "Before it can go on the map, rewrite it without names or personal data.\n")
+    return sum(mailer.send(a, f"New report #{report_id} is waiting for your review", text) for a in to)
+
+
 @app.post("/api/reports", status_code=201)
-def post_report(report: UserReport, request: Request):
+def post_report(report: UserReport, request: Request, background: BackgroundTasks):
     """
     Store a user-filed report. Always located (client supplies coords).
     No `url` is ever set for a user submission (the free-text `evidence`
@@ -410,6 +462,8 @@ def post_report(report: UserReport, request: Request):
     )
     if new_id is None:
         raise HTTPException(status_code=409, detail="Duplicate report")
+    if not _LINK_RE.search(f"{report.evidence or ''} {report.reason}"):
+        background.add_task(alert_admins, new_id, report.category)
     saved = db.get_report(new_id)
     return {"id": new_id, "status": saved["status"], "edit_token": saved["edit_token"]}
 
@@ -490,6 +544,8 @@ def user_edit_report(report_id: int, body: UserReportEdit):
         raise HTTPException(status_code=403, detail="Wrong edit token")
     if existing["status"] not in ("pending", "unverified"):
         raise HTTPException(status_code=409, detail="Already reviewed — no longer self-editable")
+    if existing["rewritten_at"]:     # an edit could put a name back
+        raise HTTPException(status_code=409, detail="Already reviewed — no longer self-editable")
     # Anonymous edits are allowed only from the reporting device, and only
     # within one hour of filing. After that the report is frozen to whoever
     # holds the token.
@@ -510,6 +566,57 @@ def admin_edit_report(
     if not db.update_report_fields(report_id, fields, edited_by=user["email"]):
         raise HTTPException(status_code=404, detail="Report not found or nothing to update")
     return {"id": report_id, "status": "updated"}
+
+
+# Personal data a pattern can find. Names cannot be found this way: that is what
+# the person rewriting the report is for.
+_PERSONAL_RX = (
+    ("an e-mail address", re.compile(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", re.I)),
+    ("a phone number", re.compile(r"(?<![\w-])(?:(?:\+|00)[1-9]\d{0,2}[\s/().-]*(?:\d[\s/().-]*){6,12}|0\d{2,4}[\s/-]?\d{5,9})(?![\w-])")),
+    ("an account name", re.compile(r"(?<!\w)@\w{2,}")),
+)
+
+
+class Rewrite(BaseModel):
+    """A person's report in a reviewer's words, without names or personal data."""
+    title: str = Field(min_length=3, max_length=300)
+    reason: str = Field(min_length=3, max_length=500)
+    evidence: str | None = Field(default=None, max_length=1000)
+    impact: str | None = Field(default=None, max_length=1000)
+    # The reviewer states it; nobody else can.
+    no_personal_data: Literal[True]
+
+    @model_validator(mode="after")
+    def _nothing_personal(self):
+        text = " ".join(re.sub(r"https?://\S+", " ", v) for v in (self.title, self.reason, self.evidence, self.impact) if v)
+        for what, rx in _PERSONAL_RX:
+            if rx.search(text):
+                raise ValueError(f"the text still holds {what}")
+        return self
+
+
+class ReviewRewrite(Rewrite):
+    status: Literal["verified", "unverified"]
+
+
+def _needs_rewrite(report_id: int, status: str) -> None:
+    """A person's own words are never published: rewrite first."""
+    row = db.get_report(report_id)
+    if row and status in ("verified", "unverified") and db.is_raw(row):
+        raise HTTPException(status_code=409, detail="Rewrite this report without names or personal data first")
+
+
+@app.post("/api/admin/reports/{report_id}/rewrite")
+def admin_rewrite_report(
+    report_id: int, body: ReviewRewrite,
+    user: dict = Depends(auth.require_role("ADMIN", "VERIFIER")),
+):
+    """Confirm a person's report: replace their text and publish it, as checked
+    by a person ("verified") or as an unchecked lead ("unverified")."""
+    if not db.rewrite_report(report_id, body.model_dump(), edited_by=user["email"]):
+        raise HTTPException(status_code=404, detail="No such report from a person")
+    db.set_status(report_id, body.status, edited_by=user["email"], by_human=True)
+    return {"id": report_id, "status": body.status}
 
 
 @app.get("/api/admin/reports/{report_id}/history")
@@ -542,6 +649,7 @@ def admin_set_report_status(
     user: dict = Depends(auth.require_role("ADMIN", "VERIFIER")),
 ):
     """Verify or dismiss a report after human review. Open to both roles."""
+    _needs_rewrite(report_id, body.status)
     if not db.set_status(report_id, body.status, edited_by=user["email"], by_human=True):
         raise HTTPException(status_code=404, detail="Report not found")
     return {"id": report_id, "status": body.status}
@@ -600,6 +708,8 @@ class ServiceReview(BaseModel):
     # Reviewer's decision on the public location: True exact, False blurred,
     # None keeps whatever the reporter asked for.
     show_exact: bool | None = None
+    # Needed to confirm or publish a report a person filed.
+    rewrite: Rewrite | None = None
 
 
 @app.get("/api/service/review-queue")
@@ -627,6 +737,10 @@ def service_review(report_id: int, body: ServiceReview, _: None = Depends(requir
         f"service-review-hour:{body.moderator}", 300, 3600
     ):
         raise HTTPException(status_code=429, detail="Too many reviews from this reviewer, slow down")
+    if body.rewrite and body.status in ("verified", "unverified"):
+        if not db.rewrite_report(report_id, body.rewrite.model_dump(), edited_by=f"pantheon:{body.moderator}"):
+            raise HTTPException(status_code=404, detail="No such report from a person")
+    _needs_rewrite(report_id, body.status)
     if not db.set_status(report_id, body.status, edited_by=f"pantheon:{body.moderator}", by_human=True):
         raise HTTPException(status_code=404, detail="Report not found")
     if body.category:
@@ -1050,7 +1164,8 @@ class EntryReportBody(BotFields):
     notice-and-action): which entry, why, and that they act in good faith.
     Contact is optional, as for a symbol proposal.
     """
-    report_id: int = Field(ge=1)
+    report_id: int | None = Field(default=None, ge=1)
+    incident_id: int | None = Field(default=None, ge=1)
     reason: str = Field(min_length=10, max_length=2000)
     good_faith: bool
     email: str = Field(default="", max_length=200)
@@ -1079,13 +1194,18 @@ def report_entry(body: EntryReportBody, request: Request):
     an admin acts; the notifier gets no automatic reply.
     """
     _bot_check(body, request)
-    if db.get_report(body.report_id) is None:
+    if body.incident_id is not None:
+        known, what = incidents.public_file(body.incident_id) is not None, f"INCIDENT #{body.incident_id}"
+    else:
+        known = body.report_id is not None and db.get_report(body.report_id) is not None
+        what = f"ENTRY REPORT #{body.report_id}"
+    if not known:
         raise HTTPException(status_code=404, detail="Entry not found")
     new_id = db.create_application(
         name="(entry report)",
         email=body.email or "no-reply@dxmap.local",
         interest="other",
-        message=f"[ENTRY REPORT #{body.report_id}] {body.reason}\nGood faith confirmed: yes",
+        message=f"[{what}] {body.reason}\nGood faith confirmed: yes",
     )
     return {"id": new_id, "status": "received"}
 
@@ -1260,6 +1380,13 @@ def index():
     return FileResponse(path)
 
 
+@app.get("/incidents")
+@app.get("/incidents/{incident_id}")
+def incidents_page(incident_id: int | None = None):
+    """The all-incidents page. Same bundle as the map; the client picks the view."""
+    return index()
+
+
 @app.get("/awareness")
 def awareness_page():
     """Serve the far-right symbol recognition/awareness reference."""
@@ -1315,6 +1442,9 @@ def admin_page():
     if not os.path.exists(path):
         return JSONResponse({"error": "admin page not built"}, status_code=500)
     return FileResponse(path)
+
+
+app.include_router(incident_routes.make_router(_public_point, _strip_handles, _normalise_categories))
 
 
 # Any other static assets (there are none by default, but future-proof).

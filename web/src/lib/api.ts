@@ -2,6 +2,8 @@
 // up) to regenerate src/lib/api-schema.d.ts from /openapi.json and tighten
 // these against it.
 
+import { toParams, type Filters, type Incident, type IncidentFile, type Pin, type ReadyDraft, type Stats } from "./incidents"
+
 export type ReportStatus = "pending" | "unverified" | "verified" | "dismissed" | "irrelevant"
 
 // One "Get involved" volunteer application (backend/db.py `applications`).
@@ -42,6 +44,16 @@ export interface Report {
   human_verified?: boolean
   /** Reporter or reviewer asked for the exact spot. Public map shows it only once human verified. */
   show_exact?: boolean
+  /** Reviewers only: when somebody rewrote a person's report without names. Empty means their own words. */
+  rewritten_at?: number | null
+}
+
+/** A person's report in a reviewer's words. */
+export interface Rewrite {
+  title: string
+  reason: string
+  evidence: string
+  impact: string
 }
 
 export interface CategoryMeta {
@@ -81,7 +93,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { detail?: string }
-    throw new ApiError(res.status, body?.detail ?? res.statusText)
+    // A refused form field comes as a list of problems.
+    const why = Array.isArray(body?.detail) ? body.detail.map((d: { msg?: string }) => d.msg?.replace(/^Value error, /, "")).join(". ") : body?.detail
+    throw new ApiError(res.status, why ?? res.statusText)
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -113,11 +127,31 @@ export const api = {
         })
     ).then((d) => d.reports),
 
+  // ---- incidents: one entry per event, with every link about it ----
+  // The answer carries an ETag, so the minute poll costs nothing when nothing changed.
+  incidentMap: (context: boolean) =>
+    req<{ total: number; incidents: Pin[] }>(`/api/incidents/map${context ? "?context=true" : ""}`),
+  incidents: (f: Filters, page: number, sort: "date" | "coverage") => {
+    const p = toParams(f)
+    p.set("page", String(page))
+    p.set("sort", sort)
+    return req<{ total: number; page: number; per_page: number; incidents: Incident[] }>(`/api/incidents?${p}`)
+  },
+  incidentStats: (f: Filters) => req<Stats>(`/api/incidents/stats?${toParams(f)}`),
+  incident: (id: number) => req<IncidentFile>(`/api/incidents/${id}`),
+  hideIncident: (id: number) => req<unknown>(`/api/admin/incidents/${id}/reject`, { method: "POST" }),
+  readyDrafts: () => req<{ drafts: ReadyDraft[] }>("/api/admin/incidents/review").then((d) => d.drafts),
+  decideDraft: (d: ReadyDraft, action: "approve" | "refuse" | "comment", note: string, namesOk: boolean) =>
+    req<unknown>(`/api/admin/incidents/${d.incident_id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ draft_id: d.id, action, note, names_ok: namesOk }),
+    }),
+
   // The token goes in a header, not the URL: URLs are written to access logs.
   ownReport: (id: number, editToken: string) =>
     req<Report>(`/api/reports/${id}`, { headers: { "X-Edit-Token": editToken } }),
 
-  reportEntry: (payload: { report_id: number; reason: string; email: string; good_faith: boolean;
+  reportEntry: (payload: { report_id?: number; incident_id?: number; reason: string; email: string; good_faith: boolean;
     hp_contact?: string; turnstile_token?: string }) =>
     req<{ id: number; status: string }>("/api/report-entry", { method: "POST", body: JSON.stringify(payload) }),
 
@@ -200,6 +234,12 @@ export const api = {
     req<{ id: number; status: string }>(`/api/admin/reports/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+
+  rewriteReport: (id: number, text: Rewrite, status: "verified" | "unverified") =>
+    req<{ id: number; status: string }>(`/api/admin/reports/${id}/rewrite`, {
+      method: "POST",
+      body: JSON.stringify({ ...text, status, no_personal_data: true }),
     }),
 
   // P1: server-side geocode proxy (replaces browser -> nominatim)

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
-import type { Report, CategoryMeta } from "../../lib/api"
+import type { CategoryMeta } from "../../lib/api"
+import type { MapEntry } from "../../lib/incidents"
 import { CATEGORY_ICONS, iconFor, iconSvg } from "../../lib/category-icons"
-import { isHuman } from "../../lib/review"
 // Arabic, Hebrew and Persian place names need this plugin, or MapLibre draws
 // their letters unjoined and in the wrong order. Served from our own origin
 // (hashed asset), loaded lazily the first time a right-to-left label shows.
@@ -101,7 +101,7 @@ function renderMarker(key: string, color: string, hollow = false): Promise<void>
       g.beginPath()
       g.arc(ICON_PX / 2, ICON_PX / 2, ICON_PX / 2 - 3, 0, Math.PI * 2)
       if (hollow) {
-        // not human reviewed: dark centre, dashed coloured ring, coloured icon
+        // nobody checked it: dark centre, dashed coloured ring, coloured icon
         g.fillStyle = "rgba(7,11,20,0.82)"
         g.fill()
         g.lineWidth = 3
@@ -237,6 +237,7 @@ export function MapView({
   reports,
   categories,
   onSelect,
+  onSelectMany,
   onReportAt,
   hiddenCats,
   focus,
@@ -244,9 +245,11 @@ export function MapView({
   selectedId,
   threeD,
 }: {
-  reports: Report[]
+  reports: MapEntry[]
   categories: Record<string, CategoryMeta>
-  onSelect: (r: Report) => void
+  onSelect: (r: MapEntry) => void
+  /** Several incidents share the clicked place: town centres stack exactly. */
+  onSelectMany: (ids: number[]) => void
   onReportAt?: (lat: number, lon: number) => void
   hiddenCats: Set<string>
   focus?: { lon: number; lat: number; zoom: number } | null
@@ -260,6 +263,7 @@ export function MapView({
   const fitted = useRef(false)
   const reportsRef = useRef(reports)
   const onSelectRef = useRef(onSelect)
+  const onManyRef = useRef(onSelectMany)
   const onReportAtRef = useRef(onReportAt)
   const viewRef = useRef(view)
   const dataRef = useRef<{ pointFC: GeoJSON.FeatureCollection; linkFC: GeoJSON.FeatureCollection } | null>(null)
@@ -270,6 +274,7 @@ export function MapView({
   threeRef.current = threeD
   reportsRef.current = reports
   onSelectRef.current = onSelect
+  onManyRef.current = onSelectMany
   onReportAtRef.current = onReportAt
 
   const visible = useMemo(
@@ -296,7 +301,7 @@ export function MapView({
           id: r.id,
           color: colors[0] ?? "#8891A8",
           cat: (cats[0] ?? "").toLowerCase(),
-          hv: isHuman(r) ? 1 : 0,
+          hv: r.incident.review === "lead" ? 0 : 1, // solid pin: a person checked it
           star: r.category.trim().toLowerCase() === "solidarity_event" ? 1 : 0,
           multi: colors.length > 1 ? 1 : 0,
           op: ageOpacity(r.created_at),
@@ -413,7 +418,7 @@ export function MapView({
         paint: {
           "circle-color": "#8891A8",
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 4.5, 12, 11],
-          "circle-opacity": ["case", ["==", ["get", "hv"], 1], 1, 0.45], // not human reviewed: dimmer
+          "circle-opacity": ["case", ["==", ["get", "hv"], 1], 1, 0.45], // nobody checked it: dimmer
           "circle-stroke-opacity": ["case", ["==", ["get", "hv"], 1], 1, 0.45],
           "circle-stroke-width": 1.8,
           "circle-stroke-color": look.ring,
@@ -457,12 +462,22 @@ export function MapView({
         at?.classList.remove("maplibregl-compact-show")
         at?.removeAttribute("open")
       }
-      for (const layer of ["point-base", "point", "point-multi", "solidarity"]) {
-        m.on("click", layer, (e) => {
-          const id = e.features?.[0]?.properties?.id as number | undefined
-          const r = reportsRef.current.find((x) => x.id === id)
-          if (r) onSelectRef.current(r)
-        })
+      const PINS = ["point-base", "point", "point-multi", "solidarity"]
+      // One handler for all pin layers, so a pin drawn in two of them is not
+      // opened twice and pins hidden under the top one can still be reached.
+      m.on("click", (e) => {
+        const layers = PINS.filter((l) => m.getLayer(l))
+        const ids = [...new Set(m.queryRenderedFeatures(e.point, { layers }).map((f) => f.properties.id as number))]
+        const hits = ids.flatMap((id) => reportsRef.current.find((x) => x.id === id) ?? [])
+        if (hits.length === 0) return
+        // Towns that only overlap at this zoom can be told apart by zooming in.
+        // Pins in the same place (within about 2 km) get a list to pick from.
+        const near = (a: number | null, b: number | null) => Math.abs(a! - b!) < 0.02
+        const same = hits.filter((h) => near(h.lat, hits[0].lat) && near(h.lon, hits[0].lon))
+        if (same.length > 1) onManyRef.current(same.map((h) => h.id))
+        else onSelectRef.current(hits[0])
+      })
+      for (const layer of PINS) {
         m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"))
         m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""))
       }

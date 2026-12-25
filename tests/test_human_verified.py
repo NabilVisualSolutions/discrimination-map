@@ -86,8 +86,14 @@ def test_migration_adds_columns_and_backfills_human_only(tmp_path, monkeypatch):
 
 # ---- paths that set it ------------------------------------------------------
 
+def rewritten(rid):
+    """A person's report is only confirmed after a reviewer rewrote it."""
+    assert db.rewrite_report(rid, {"title": "Rewritten", "reason": "Without names"}, edited_by="a@example.org")
+    return rid
+
+
 def test_admin_set_status_endpoint_sets_flag():
-    rid = unverified()
+    rid = rewritten(unverified())
     admin = logged_in("ADMIN", "hv1")
     assert admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"}).status_code == 200
     ok, at = flag(rid)
@@ -97,7 +103,7 @@ def test_admin_set_status_endpoint_sets_flag():
 
 
 def test_pantheon_review_sets_flag_and_dismiss_clears():
-    rid = unverified()
+    rid = rewritten(unverified())
     c = new_client()
     r = c.post(f"/api/service/review/{rid}", json={"status": "verified", "moderator": MOD}, headers=SVC)
     assert r.status_code == 200 and flag(rid)[0] is True
@@ -108,6 +114,7 @@ def test_pantheon_review_sets_flag_and_dismiss_clears():
 def test_human_review_of_bulk_verified_report_earns_flag():
     rid = verified_report("banned_symbol", human=False)
     assert flag(rid)[0] is False
+    rewritten(rid)
     admin = logged_in("ADMIN", "hv2")
     assert admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"}).status_code == 200
     assert flag(rid)[0] is True

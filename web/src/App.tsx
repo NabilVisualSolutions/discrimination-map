@@ -9,15 +9,22 @@ import { AWARENESS } from "./lib/awareness"
 import { ReportModal } from "./features/report/ReportModal"
 import { ConsentBanner } from "./ConsentBanner"
 import { analyticsAvailable, clearConsent } from "./lib/analytics"
-import { iconFor, catKey, UI_ICONS } from "./lib/category-icons"
+import { catKey, UI_ICONS } from "./lib/category-icons"
 import { LucideIcon } from "./lib/LucideIcon"
 import { isHuman } from "./lib/review"
 import { previewFor, safeHttp } from "./lib/source-preview"
 import { SourcePreview } from "./features/source/SourcePreview"
 import { latestEditable, minutesLeft, type MineEntry } from "./lib/mine"
+import { useCategories } from "./lib/categories"
 import { hasWebGL } from "./lib/webgl"
 import { MapBoundary } from "./features/map/MapBoundary"
 import { EntryReport } from "./features/entry/EntryReport"
+import { toEntry, type MapEntry } from "./lib/incidents"
+import { CatIcon, ReviewBadge, hasText, lift } from "./lib/ui"
+import { IncidentFile, sourceName } from "./features/incidents/IncidentFile"
+import { RewriteReport, needsRewrite } from "./features/incidents/RewriteReport"
+import { VolunteerRules } from "./features/incidents/VolunteerRules"
+import { VolunteerReview, useReadyDrafts } from "./features/incidents/VolunteerReview"
 
 // Full-screen map. Everything floats over it: a top search/filter bar, a
 // category panel, a persistent timeline at the bottom, and one sheet that
@@ -51,13 +58,9 @@ const noticeSeen = () => {
     return false
   }
 }
-// Palette colours are mid-tones: fine for dots, bars and glow, too dim as text
-// on the dark canvas. Text in a category colour is lifted toward white.
-const lift = (c: string) => `color-mix(in srgb, ${c} 55%, #ffffff)`
-
 export function App() {
   const { t, i18n } = useTranslation()
-  const [selected, setSelected] = useState<Report | null>(null)
+  const [selected, setSelected] = useState<Report | MapEntry | null>(null)
   const [hiddenCats, setHiddenCats] = useState<Set<string>>(() => new Set())
   const [humanOnly, setHumanOnly] = useState<boolean>(() => {
     try {
@@ -174,8 +177,11 @@ export function App() {
   const [mine, setMine] = useState<MineEntry | null>(() => latestEditable())
   const [locState, setLocState] = useState<"idle" | "busy" | "denied" | "failed">("idle")
 
-  const cats = useQuery({ queryKey: ["categories"], queryFn: api.categories, staleTime: 3_600_000 })
-  const reportsQ = useQuery({ queryKey: ["reports"], queryFn: () => api.reports({ limit: 5000, all: true }), staleTime: 60_000, refetchInterval: 60_000 })
+  // One pin per incident: every checked one plus the newest leads. The rest is
+  // on /incidents, so the map never has to load everything.
+  const [context, setContext] = useState(false)
+  const [here, setHere] = useState<Set<number> | null>(null)
+  const mapQ = useQuery({ queryKey: ["incident-map", context], queryFn: () => api.incidentMap(context), staleTime: 60_000, refetchInterval: 60_000, placeholderData: (p) => p })
   const lawsQ = useQuery({ queryKey: ["laws", i18n.language], queryFn: () => api.laws(i18n.language), staleTime: 600_000 })
   const meQ = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 300_000, retry: false })
   const me = meQ.data ?? null
@@ -183,14 +189,25 @@ export function App() {
 
   const queueQ = useQuery({
     queryKey: ["review-queue"],
-    queryFn: () => api.adminReports({ status: "unverified,pending", limit: 500 }),
+    queryFn: () => api.adminReports({ status: "unverified", limit: 200 }),
     enabled: isReviewer,
     staleTime: 30_000,
   })
+  // What people filed waits for a person, so it is asked for every minute.
+  const filedQ = useQuery({
+    queryKey: ["filed-queue"],
+    queryFn: () => api.adminReports({ status: "pending", limit: 200 }),
+    enabled: isReviewer,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  })
+  const readyQ = useReadyDrafts(isReviewer)
   const queue = queueQ.data?.reports ?? []
+  const filed = filedQ.data?.reports ?? []
+  const waiting = (readyQ.data?.length ?? 0) + (filedQ.data?.total ?? 0)
 
-  const reports = reportsQ.data ?? []
-  const categories = cats.data ?? {}
+  const reports = useMemo(() => (mapQ.data?.incidents ?? []).map(toEntry), [mapQ.data])
+  const categories = useCategories()
   const laws: Law[] = lawsQ.data?.laws ?? []
 
   const now = Math.floor(Date.now() / 1000)
@@ -208,6 +225,7 @@ export function App() {
     return reports
       .filter((x) => visibleCat(x) && when(x) >= effFrom && (!humanOnly || isHuman(x)))
       .filter((x) => !lawFilter || x.law === lawFilter)
+      .filter((x) => !here || here.has(x.id))
       .filter(
         (x) =>
           !needle ||
@@ -218,7 +236,7 @@ export function App() {
       )
       .sort((a, b) => when(b) - when(a))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reports, hiddenCats, effFrom, q, lawFilter, humanOnly])
+  }, [reports, hiddenCats, effFrom, q, lawFilter, humanOnly, here])
 
   // Reports the map itself draws (time + category + law, no text search — the
   // list narrows further but the map stays legible while you type).
@@ -252,8 +270,26 @@ export function App() {
 
   const moderate = async (r: Report, status: ReportStatus) => {
     await api.setStatus(r.id, status)
-    await Promise.all([reportsQ.refetch(), isReviewer ? queueQ.refetch() : Promise.resolve()])
-    setSelected((s) => (s && s.id === r.id ? { ...s, status } : s))
+    await Promise.all([mapQ.refetch(), queueQ.refetch(), filedQ.refetch()])
+    setSelected((s) => (s && !("incident" in s) && s.id === r.id ? { ...s, status } : s))
+  }
+  // The original words are gone after a rewrite, so the open copy goes too.
+  const afterRewrite = async () => {
+    await Promise.all([mapQ.refetch(), queueQ.refetch(), filedQ.refetch()])
+    setSelected(null)
+    setView("review")
+  }
+  const hideIncident = async (id: number) => {
+    await api.hideIncident(id)
+    await mapQ.refetch()
+    closeDetail()
+  }
+  const openMany = (ids: number[]) => {
+    setHere(new Set(ids))
+    setSelected(null)
+    setView("incidents")
+    setSnap((s) => (s === "peek" ? "half" : s))
+    setCollapsed(false)
   }
   // Location is asked for ONLY here, when the visitor presses the locate
   // button. Nothing on load or in an effect touches navigator.geolocation.
@@ -279,7 +315,7 @@ export function App() {
       else n.add(c)
       return n
     })
-  const openDetail = (r: Report) => {
+  const openDetail = (r: Report | MapEntry) => {
     setSelected(r)
     setView("detail")
     setSnap((s) => (s === "peek" ? "half" : s))
@@ -306,6 +342,10 @@ export function App() {
       /* private mode */
     }
   }, [snap, collapsed])
+  // A new view starts at its top, not where the list was scrolled to.
+  useEffect(() => {
+    document.querySelector(".sheet-body")?.scrollTo(0, 0)
+  }, [selected?.id, view, here])
   const panelOpen = isDesk ? !collapsed : snap !== "peek"
   const panelTabRef = useRef<HTMLButtonElement>(null)
   const togglePanel = () => {
@@ -392,6 +432,7 @@ export function App() {
   const allCatKeys = catList.map((c) => c.k)
 
   const fromPct = earliest === now ? 0 : Math.round(((effFrom - earliest) / (now - earliest)) * 1000)
+  const fmtDay = (ts: number) => new Date(ts * 1000).toLocaleDateString(i18n.language, { dateStyle: "medium" })
   const fmtDate = (ts: number) =>
     new Date(ts * 1000).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "short" })
 
@@ -410,11 +451,12 @@ export function App() {
         reports={mapReports}
         categories={categories}
         onSelect={openDetail}
+        onSelectMany={openMany}
         onReportAt={openReportAt}
         hiddenCats={hiddenCats}
         focus={focus}
         view={view3}
-        selectedId={view === "detail" ? selected?.id : null}
+        selectedId={view === "detail" && selected && "incident" in selected ? selected.id : null}
         threeD={threeD}
       />
       </MapBoundary>
@@ -562,7 +604,10 @@ export function App() {
         <a className="rbtn" data-tip={t("awarenessGuide")} aria-label={t("awarenessGuide")} href="/awareness" target="_blank" rel="noreferrer">
           <Ico d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16v.01" />
         </a>
-        <button className={`rbtn${view === "table" ? " on" : ""}`} data-tip={t("tab.table")} aria-label={t("tab.table")} onClick={() => openTab("table")}>
+        <a className="rbtn" data-tip={t("rail.data")} aria-label={t("rail.data")} href="/incidents">
+          <LucideIcon node={UI_ICONS.ChartColumn} />
+        </a>
+        <button className={`rbtn rbtn-table${view === "table" ? " on" : ""}`} data-tip={t("tab.table")} aria-label={t("tab.table")} onClick={() => openTab("table")}>
           <Ico d="M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18M9 10v11" />
         </button>
         <button className={`rbtn${view === "laws" ? " on" : ""}`} data-tip={t("tab.laws")} aria-label={t("tab.laws")} onClick={() => openTab("laws")}>
@@ -680,7 +725,7 @@ export function App() {
               {v === "incidents"
                 ? `${t("tab.incidents")} ${filtered.length}`
                 : v === "review"
-                  ? `${t("tab.review")} ${queue.length}`
+                  ? `${t("tab.review")} ${waiting}`
                   : v === "table"
                     ? t("tab.table")
                     : v === "laws"
@@ -693,12 +738,38 @@ export function App() {
         </div>
 
         <div className="sheet-body">
-          {view === "detail" && selected && (
+          {view === "detail" && selected && "incident" in selected && (
+            <div className="detail">
+              <DetailHead onBack={closeDetail} />
+              <IncidentFile
+                key={selected.id}
+                id={selected.id}
+                pin={selected.incident}
+                categories={categories}
+                actions={(x) => (
+                  <>
+                    <div className="d-actions">
+                      {x.lat != null && <button className="btn" onClick={() => setFocus({ lat: x.lat!, lon: x.lon!, zoom: 12 })}>{t("detail.showOnMap")}</button>}
+                      <a className="btn primary" href={`/incidents/${x.id}`}>{t("inc.openPage")}</a>
+                    </div>
+                    {isReviewer && (
+                      <div className="d-mod">
+                        <div className="d-h">{t("mod.title")}</div>
+                        <button className="btn no" onClick={() => hideIncident(x.id)}>{t("mod.hideIncident")}</button>
+                      </div>
+                    )}
+                  </>
+                )}
+              />
+            </div>
+          )}
+
+          {view === "detail" && selected && !("incident" in selected) && (
             <Detail
               r={selected}
               categories={categories}
               canModerate={isReviewer}
-              onModerate={moderate}
+              onModerate={moderate} onRewritten={afterRewrite}
               onBack={closeDetail}
               onLocate={(r) => setFocus({ lat: r.lat!, lon: r.lon!, zoom: 12 })}
             />
@@ -707,11 +778,30 @@ export function App() {
           {view === "incidents" && (
             <>
               <p className="legend">
-                <span className="lg-pin lg-solid" aria-hidden /> {t("status.verified")}
+                <span className="lg-pin lg-solid" aria-hidden /> {t("legend.checked")}
                 <span className="lg-pin lg-ring" aria-hidden /> {t("status.notHuman")}
               </p>
-              {reportsQ.isLoading && <p className="muted">{t("loadingMap")}</p>}
-              {!reportsQ.isLoading && filtered.length === 0 && <p className="muted">{t(reports.length === 0 ? "emptyMap" : "noResults")}</p>}
+              {here ? (
+                <p className="map-note">
+                  <b>{t("map.here", { n: here.size })}</b>{" "}
+                  <button className="linklike" onClick={() => setHere(null)}>{t("map.hereClear")}</button>
+                </p>
+              ) : (
+                mapQ.data && (
+                  <p className="map-note">
+                    {t("map.shown", { shown: reports.length.toLocaleString(i18n.language), total: mapQ.data.total.toLocaleString(i18n.language) })}{" "}
+                    <a href="/incidents">{t("map.all")}</a>
+                    <label>
+                      <input type="checkbox" checked={context} onChange={(e) => setContext(e.target.checked)} /> {t("map.context")}
+                    </label>
+                  </p>
+                )
+              )}
+              {mapQ.isLoading && <p className="muted">{t("loadingMap")}</p>}
+              {mapQ.isError && !mapQ.data && (
+                <p className="muted">{t("ip.error")} <button className="linklike" onClick={() => mapQ.refetch()}>{t("ip.retry")}</button></p>
+              )}
+              {mapQ.data && filtered.length === 0 && <p className="muted">{t(reports.length === 0 ? "emptyMap" : "noResults")}</p>}
               {filtered.slice(0, 300).map((r) => {
                 const col = categories[catOf(r)[0]]?.color ?? "#8a97ac"
                 const isNew = now - when(r) < 3 * DAY
@@ -720,7 +810,6 @@ export function App() {
                     <span className="bar" style={{ background: col }} />
                     <span className="row-main">
                       <span className="row-t">{r.title}</span>
-                      {hasText(r.body) && <span className="row-d">{r.body}</span>}
                       <span className="row-m">
                         <b style={{ color: lift(col) }}><CatIcon k={catKey(r.category)} small />{categories[catOf(r)[0]]?.label ?? r.category}</b>
                         {" · "}
@@ -728,7 +817,10 @@ export function App() {
                         {" · "}
                         {r.place || "—"}
                         {" · "}
-                        {fmtDate(when(r))}
+                        {fmtDay(when(r))}
+                        {" · "}
+                        {t("l.links", { n: r.incident.n_leads + r.incident.n_sources })}
+                        {r.incident.has_report ? ` · ${t("inc.nvs")}` : ""}
                         {r.fuzzed ? ` · ${t("detail.approx")}` : ""}
                       </span>
                     </span>
@@ -740,16 +832,33 @@ export function App() {
           )}
 
           {view === "table" && (
-            <IncidentTable rows={filtered} categories={categories} onOpen={openDetail} fmtDate={fmtDate} />
+            <IncidentTable rows={filtered} categories={categories} onOpen={openDetail} fmtDate={fmtDay} />
           )}
 
           {view === "review" && isReviewer && (
             <>
-              <h3>{t("review.title")}</h3>
-              <p className="muted sm">{t("review.hint")}</p>
-              {queueQ.isLoading && <p className="muted">{t("loadingShort")}</p>}
-              {!queueQ.isLoading && queue.length === 0 && <p className="muted">{t("review.empty")}</p>}
-              {queue.map((r) => {
+              <VolunteerRules />
+              {(queueQ.isLoading || filedQ.isLoading) && <p className="muted">{t("loadingShort")}</p>}
+              {!queueQ.isLoading && !filedQ.isLoading && waiting + queue.length === 0 && <p className="muted">{t("review.empty")}</p>}
+              {filed.length > 0 && (
+                <>
+                  <h3>{t("vr.people")} ({filedQ.data?.total})</h3>
+                  <p className="muted sm">{t("vr.peopleHint")}</p>
+                </>
+              )}
+              {[...filed, null, ...queue].map((r) => {
+                if (r === null)
+                  return (
+                    <div key="split">
+                      <VolunteerReview categories={categories} onDecided={() => void mapQ.refetch()} />
+                      {queue.length > 0 && (
+                        <>
+                          <h3>{t("vr.leads")}</h3>
+                          <p className="muted sm">{t("review.hint")}</p>
+                        </>
+                      )}
+                    </div>
+                  )
                 const col = categories[catOf(r)[0]]?.color ?? "#8a97ac"
                 return (
                   <div key={r.id} className="qrow">
@@ -762,14 +871,19 @@ export function App() {
                           {" · "}
                           <ReviewBadge r={r} />
                           {" · "}
-                          {r.place || "—"}
+                          {r.source === "user" ? sourceName("user", t) : r.place || "—"}
                           {" · "}
                           {fmtDate(when(r))}
                         </span>
                       </span>
                     </button>
                     <div className="qrow-acts">
-                      <button className="btn ok sm" onClick={() => moderate(r, "verified")}>{t("mod.confirm")}</button>
+                      {needsRewrite(r) ? (
+                        <button className="btn ok sm" onClick={() => openDetail(r)}>{t("rw.open")}</button>
+                      ) : (
+                        <button className="btn ok sm" onClick={() => moderate(r, "verified")}>{t("mod.confirm")}</button>
+                      )}
+                      {!needsRewrite(r) && r.status === "pending" && <button className="btn sm" onClick={() => moderate(r, "unverified")}>{t("vr.publish")}</button>}
                       <button className="btn no sm" onClick={() => moderate(r, "dismissed")}>{t("mod.decline")}</button>
                       <button className="btn sm" onClick={() => moderate(r, "irrelevant")}>{t("mod.irrelevant")}</button>
                     </div>
@@ -843,7 +957,7 @@ export function App() {
         items={filtered.slice(0, 14)}
         categories={categories}
         onOpen={openDetail}
-        fmtDate={fmtDate}
+        fmtDate={fmtDay}
       />
 
       {showReport && (
@@ -862,7 +976,7 @@ export function App() {
           }}
           onSaved={() => {
             setMine(latestEditable())
-            void reportsQ.refetch()
+            void mapQ.refetch()
           }}
         />
       )}
@@ -874,29 +988,6 @@ export function App() {
       )}
     </div>
   )
-}
-
-// Only truly empty / whitespace-only text counts as missing.
-const hasText = (s: string | null | undefined): s is string => !!s && s.trim().length > 0
-
-// Review state, always with a text label (never colour alone). "Verified" by
-// status is only shown as human verified when a person actually reviewed it.
-function ReviewBadge({ r }: { r: Report }) {
-  const { t } = useTranslation()
-  if (r.status === "verified") {
-    const human = isHuman(r)
-    return (
-      <span className={`rv ${human ? "rv-human" : "rv-not"}`}>
-        <LucideIcon node={human ? UI_ICONS.ShieldCheck : UI_ICONS.ShieldQuestionMark} className="cat-ico sm" />
-        {t(human ? "status.verified" : "status.notHuman")}
-      </span>
-    )
-  }
-  return <span className="rv">{r.status === "unverified" ? t("status.unverified") : r.status}</span>
-}
-
-function CatIcon({ k, small }: { k: string; small?: boolean }) {
-  return <LucideIcon node={iconFor(k)} className={small ? "cat-ico sm" : "cat-ico"} />
 }
 
 function Ico({ d }: { d: string }) {
@@ -947,9 +1038,9 @@ function Ticker({
   fmtDate,
 }: {
   label: string
-  items: Report[]
+  items: MapEntry[]
   categories: Record<string, { label: string; color: string }>
-  onOpen: (r: Report) => void
+  onOpen: (r: MapEntry) => void
   fmtDate: (ts: number) => string
 }) {
   if (items.length === 0) return null
@@ -991,9 +1082,9 @@ function IncidentTable({
   onOpen,
   fmtDate,
 }: {
-  rows: Report[]
+  rows: MapEntry[]
   categories: Record<string, { label: string; color: string }>
-  onOpen: (r: Report) => void
+  onOpen: (r: MapEntry) => void
   fmtDate: (ts: number) => string
 }) {
   const { t } = useTranslation()
@@ -1012,8 +1103,9 @@ function IncidentTable({
   )
 
   const exportCsv = () => {
-    const head = ["id", "date", "category", "status", "human_verified", "place", "source", "title", "url"]
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`
+    const head = ["id", "date", "category", "review", "human_verified", "place", "links", "nvs_report", "title", "url"]
+    // A leading = + - @ would run as a formula in a spreadsheet program.
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`
     const lines = [
       head.join(","),
       ...sorted.map((r) =>
@@ -1021,12 +1113,13 @@ function IncidentTable({
           r.id,
           new Date((r.occurred_at ?? r.created_at) * 1000).toISOString().slice(0, 10),
           r.category,
-          r.status,
+          r.incident.review,
           isHuman(r) ? "yes" : "no",
           r.place ?? "",
-          r.source,
+          r.incident.n_leads + r.incident.n_sources,
+          r.incident.has_report ? "yes" : "no",
           r.title,
-          r.url ?? "",
+          `${location.origin}/incidents/${r.id}`,
         ]
           .map(esc)
           .join(",")
@@ -1082,11 +1175,25 @@ function IncidentTable({
   )
 }
 
+function DetailHead({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="d-head">
+      <button className="back" onClick={onBack}>{t("detail.back")}</button>
+      <button className="d-close" onClick={onBack} aria-label={t("detail.close")} title={t("detail.close")}>
+        <LucideIcon node={UI_ICONS.X} />
+      </button>
+    </div>
+  )
+}
+
+// One report from the review queue. Public incidents use IncidentFile.
 function Detail({
   r,
   categories,
   canModerate,
   onModerate,
+  onRewritten,
   onBack,
   onLocate,
 }: {
@@ -1094,6 +1201,7 @@ function Detail({
   categories: Record<string, { label: string; color: string }>
   canModerate: boolean
   onModerate: (r: Report, status: ReportStatus) => void | Promise<void>
+  onRewritten: () => void | Promise<void>
   onBack: () => void
   onLocate: (r: Report) => void
 }) {
@@ -1111,12 +1219,7 @@ function Detail({
   }
   return (
     <div className="detail">
-      <div className="d-head">
-        <button className="back" onClick={onBack}>{t("detail.back")}</button>
-        <button className="d-close" onClick={onBack} aria-label={t("detail.close")} title={t("detail.close")}>
-          <LucideIcon node={UI_ICONS.X} />
-        </button>
-      </div>
+      <DetailHead onBack={onBack} />
       <div className="d-meta">
         #{String(r.id).padStart(4, "0")} · {t("detail.happened")} {new Date((r.occurred_at ?? r.created_at) * 1000).toLocaleDateString(i18n.language)}
         {r.place ? ` · ${r.place}` : ""}
@@ -1173,7 +1276,13 @@ function Detail({
           </a>
         )}
       </div>
-      {canModerate && (
+      {canModerate && needsRewrite(r) && (
+        <div className="d-mod">
+          <div className="d-h">{t("rw.open")}</div>
+          <RewriteReport key={r.id} r={r} onDone={onRewritten} onDecline={(s) => onModerate(r, s)} />
+        </div>
+      )}
+      {canModerate && !needsRewrite(r) && (
         <div className="d-mod">
           <div className="d-h">{t("mod.title")}</div>
           <p className="muted sm">{t("mod.hint")}</p>
@@ -1193,7 +1302,7 @@ function Detail({
           </div>
         </div>
       )}
-      <EntryReport key={r.id} id={r.id} />
+      <EntryReport key={r.id} about={{ report_id: r.id }} />
     </div>
   )
 }

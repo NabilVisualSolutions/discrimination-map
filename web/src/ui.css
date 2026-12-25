@@ -355,7 +355,7 @@
 }
 .row:hover { background: var(--paper-2); }
 .row .bar { border-radius: 2px; }
-.row-t { font: 500 13.5px/1.35 var(--sans); color: var(--ink); }
+.row-t { font: 500 13.5px/1.35 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
 .row-m { display: block; font: 10px var(--mono); color: var(--faint); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
 .new { align-self: center; background: var(--vermillion); color: #fff; font: 800 9px var(--mono); padding: 2px 6px; border-radius: 6px; }
 

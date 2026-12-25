@@ -194,7 +194,7 @@ def test_verifier_can_verify_but_not_delete_or_manage_users():
         "title": "Verifier target", "reason": "verifier-target report for role test",
         "lat": 52.5, "lon": 13.4}).json()
 
-    r = verifier.patch(f"/api/admin/reports/{rep['id']}", json={"status": "verified"})
+    r = verifier.post(f"/api/admin/reports/{rep['id']}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
     assert r.status_code == 200
 
     assert verifier.delete(f"/api/admin/reports/{rep['id']}").status_code == 403
@@ -266,12 +266,13 @@ def test_apply_endpoint_and_admin_listing():
     assert any(a["email"] == "volunteer@dxmap-tests.example-org.dev" for a in apps)
 
 
-def test_scraped_lead_is_public_as_unchecked_and_blurred():
+def test_scraped_lead_is_public_as_unchecked_and_in_place():
     """
     Agent-scraped items carry a real source `url`, so they enter as
     'unverified' leads (not 'pending'). Since 2026-11-15 the public map shows
-    them, marked as not checked by a person and always blurred. Reviewers see
-    the real location to judge it. An unchecked lead without a place stays
+    them, marked as not checked by a person. Since 2026-12-25 they are shown in
+    place (the centre of the town the text names): only a reporter can choose
+    to blur, and nobody filed these. An unchecked lead without a place stays
     off the public list; a people-filed 'pending' report stays off entirely.
     """
     new_id = db.insert_report(
@@ -285,7 +286,7 @@ def test_scraped_lead_is_public_as_unchecked_and_blurred():
     assert new_id in public
     pub = public[new_id]
     assert pub["status"] == "unverified" and not pub.get("human_verified")
-    assert pub["fuzzed"] is True and (pub["lat"], pub["lon"]) != (52.5200, 13.4000)
+    assert not pub.get("fuzzed") and (pub["lat"], pub["lon"]) == (52.5200, 13.4000)
 
     unlocated = db.insert_report(
         source="mastodon", external_id="test_scraped_2", title="Scraped, no place",
@@ -337,9 +338,9 @@ def test_sexual_violence_report_uses_wider_fuzz_radius(monkeypatch):
     assert max(dists_km) > app_module.DEFAULT_FUZZ_RADIUS_M / 1000  # wider than the default 500 m
 
 
-def test_every_public_pin_is_blurred_except_pure_solidarity_events(monkeypatch):
-    # A verified, non-sensitive row used to go out with its exact point. That
-    # includes a person's own filing, where the filer chose the point.
+def test_collected_pins_are_in_place_except_sensitive_ones(monkeypatch):
+    # Owner decision 2026-12-25: in place unless a reporter chose to blur. Where
+    # no reporter could choose, sexual violence and harassment stay blurred.
     monkeypatch.setattr(db, "_FUZZ_SECRET", bytes(range(32)))
 
     def add(tag, category):
@@ -355,11 +356,11 @@ def test_every_public_pin_is_blurred_except_pure_solidarity_events(monkeypatch):
     sensitive_mixed = add("sensitive", "solidarity_event,harassment")
 
     feed = {r["id"]: r for r in client.get("/api/reports?all=true").json()["reports"]}
-    for rid in (violence, mixed, sensitive_mixed):
-        assert feed[rid].get("fuzzed") is True
-        assert (feed[rid]["lat"], feed[rid]["lon"]) != (52.5200, 13.4000)
-    assert (feed[solidarity]["lat"], feed[solidarity]["lon"]) == (52.5200, 13.4000)
-    assert not feed[solidarity].get("fuzzed")
+    assert feed[sensitive_mixed].get("fuzzed") is True
+    assert (feed[sensitive_mixed]["lat"], feed[sensitive_mixed]["lon"]) != (52.5200, 13.4000)
+    for rid in (violence, mixed, solidarity):
+        assert (feed[rid]["lat"], feed[rid]["lon"]) == (52.5200, 13.4000)
+        assert not feed[rid].get("fuzzed")
 
     # Moderators still see the real place, so they can review it.
     reviewer = TestClient(app_module.app)
@@ -486,7 +487,8 @@ def test_user_cannot_edit_report_after_verification():
     admin = TestClient(app_module.app)
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
-    admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{rid}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
 
     resp = client.patch(f"/api/reports/{rid}", json={"edit_token": token, "reason": "too late now"})
     assert resp.status_code == 409
@@ -524,7 +526,8 @@ def test_self_edit_and_admin_edit_both_logged_to_history():
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
     admin.patch(f"/api/admin/reports/{rid}/fields", json={"reason": "admin-corrected reason"})
-    admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{rid}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
 
     hist = admin.get(f"/api/admin/reports/{rid}/history").json()["history"]
     fields_changed = [h["field"] for h in hist]
@@ -732,7 +735,8 @@ def test_new_category_reports_work_end_to_end():
     admin = TestClient(app_module.app)
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
-    admin.patch(f"/api/admin/reports/{body['id']}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{body['id']}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
     
     # Now it appears in public feed
     listed = [r for r in client.get("/api/reports?all=true").json()["reports"] if r["id"] == body["id"]]

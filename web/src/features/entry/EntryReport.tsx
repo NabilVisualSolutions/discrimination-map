@@ -6,7 +6,7 @@ import { Honeypot, Turnstile, turnstileEnabled } from "../../lib/botguard"
 // "Report this entry": anyone can tell us an entry is unlawful or wrong
 // (EU DSA Art. 16). It goes to the admin queue; the entry stays until a
 // person acts on it.
-export function EntryReport({ id }: { id: number }) {
+export function EntryReport({ about }: { about: { report_id: number } | { incident_id: number } }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState("")
@@ -35,7 +35,7 @@ export function EntryReport({ id }: { id: number }) {
     if (turnstileEnabled && !botToken) return setErr(t("involved.botWait"))
     setBusy(true)
     try {
-      await api.reportEntry({ report_id: id, reason: reason.trim(), email: email.trim(), good_faith: true,
+      await api.reportEntry({ ...about, reason: reason.trim(), email: email.trim(), good_faith: true,
         hp_contact: hp, turnstile_token: botToken ?? "" })
       setSent(true)
     } catch (e2) {

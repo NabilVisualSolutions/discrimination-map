@@ -194,6 +194,13 @@ _MIGRATIONS: list[tuple[str, str]] = [
     # Takes effect only once a person has verified the report (human_verified)
     # and a reviewer can switch it either way. Default 0: blurred.
     ("reports", "ALTER TABLE reports ADD COLUMN show_exact INTEGER NOT NULL DEFAULT 0"),
+    # The link without scheme, www or tracking tags. UNIQUE (index below), so
+    # the database itself refuses the same page twice.
+    ("reports", "ALTER TABLE reports ADD COLUMN url_key TEXT"),
+    # When a volunteer or admin rewrote a person's report without names or
+    # personal data. NULL on a report from a person means: their own words, for
+    # reviewers' eyes only, never for the map, an agent or an outside service.
+    ("reports", "ALTER TABLE reports ADD COLUMN rewritten_at INTEGER"),
 ]
 
 # How a report_history row counts as a human decision. edited_by is 'self'
@@ -266,10 +273,28 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
     # ALTER TABLE loop just ran.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_occurred ON reports(occurred_at)")
+    _backfill_url_keys(conn)
     # Sessions from before the cookie value was hashed hold raw tokens that can
     # never match again (lookups hash the cookie): remove them. A real hash is
     # always 64 hex characters.
     conn.execute("DELETE FROM sessions WHERE length(token) != 64")
+
+
+def _backfill_url_keys(conn: sqlite3.Connection) -> None:
+    """Fill url_key for rows written before it existed. Where two old rows share
+    a page the oldest keeps the key and the others stay NULL: nothing is deleted."""
+    from rssfeeds import url_key
+    rows = conn.execute("SELECT id, url FROM reports WHERE url_key IS NULL AND url IS NOT NULL ORDER BY id").fetchall()
+    if rows:
+        taken = {r["url_key"] for r in conn.execute("SELECT url_key FROM reports WHERE url_key IS NOT NULL")}
+        fill = []
+        for r in rows:
+            key = url_key(r["url"])
+            if key not in taken:
+                taken.add(key)
+                fill.append((key, r["id"]))
+        conn.executemany("UPDATE reports SET url_key = ? WHERE id = ?", fill)
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_url_key ON reports(url_key)")
 
 
 def _migrate_users_table(conn: sqlite3.Connection) -> None:
@@ -375,6 +400,8 @@ def init_db() -> None:
     with _conn() as conn:
         conn.executescript(_SCHEMA)
         _run_migrations(conn)
+    import incidents  # local import: incidents imports db
+    incidents.init()
 
 
 def insert_report(
@@ -428,6 +455,8 @@ def insert_report(
     # protocol-relative URL here would become a clickable link in the UI.
     if normalized_url and not normalized_url.lower().startswith(("http://", "https://")):
         return None
+    from rssfeeds import url_key as _url_key  # local import: rssfeeds has no db dependency
+    key = _url_key(normalized_url) if normalized_url else None
     if status is None:
         status = "unverified" if normalized_url else "pending"
     ts = created_at if created_at is not None else int(time.time())
@@ -436,7 +465,7 @@ def insert_report(
         with _conn() as conn:
             if normalized_url:
                 existing = conn.execute(
-                    "SELECT id FROM reports WHERE url = ? LIMIT 1", (normalized_url,)
+                    "SELECT id FROM reports WHERE url = ? OR url_key = ? LIMIT 1", (normalized_url, key)
                 ).fetchone()
                 if existing is not None:
                     return None
@@ -446,17 +475,17 @@ def insert_report(
                     (source, external_id, title, body, url, category,
                      reason, evidence, law, impact, verified, status,
                      lat, lon, place, located, created_at, occurred_at, edit_token,
-                     source_name, show_exact)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     source_name, show_exact, url_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (source, external_id, title, body, normalized_url, category,
                  reason, evidence, law, impact, 1 if status == "verified" else 0, status,
                  lat, lon, place, located, ts, occ, secrets.token_urlsafe(16),
-                 source_name, 1 if show_exact else 0),
+                 source_name, 1 if show_exact else 0, key),
             )
             return cur.lastrowid
     except sqlite3.IntegrityError:
-        # UNIQUE(source, external_id) collision -> already have it.
+        # UNIQUE(source, external_id) or url_key collision -> already have it.
         return None
 
 
@@ -538,6 +567,7 @@ def list_reports(
             # cannot be matched to a single logged request. Reviewers, and
             # automated sources (public posts anyway), keep exact times.
             row["created_at"] -= row["created_at"] % 900
+            row.pop("rewritten_at", None)       # when a volunteer was at work
         out.append(row)
     return out
 
@@ -546,6 +576,7 @@ def _strip_token(row: dict[str, Any]) -> dict[str, Any]:
     """Never let `edit_token` leak through a listing endpoint — it's a
     bearer credential, only handed back once, at creation."""
     row.pop("edit_token", None)
+    row.pop("url_key", None)
     return row
 
 
@@ -644,6 +675,40 @@ def set_status(report_id: int, status: str, edited_by: str = "unknown", by_human
         return cur.rowcount > 0
 
 
+# What a person typed, in their own words.
+_TEXT_FIELDS = ("title", "body", "reason", "evidence", "impact")
+
+
+def is_raw(row: dict[str, Any]) -> bool:
+    """A person's report nobody has rewritten yet."""
+    return row["source"] == "user" and not row["rewritten_at"]
+
+
+def rewrite_report(report_id: int, text: dict[str, Any], edited_by: str) -> bool:
+    """
+    Replace what a person wrote with a reviewer's version without names or
+    personal data (owner decision 2026-12-25). The original is overwritten, not
+    kept: neither in the row nor in the history of earlier edits. Fields the
+    reviewer left out become empty. Backups made before still hold it until
+    they are rotated out.
+    """
+    now = int(time.time())
+    new = {"title": text["title"], "body": text["reason"], "reason": text["reason"],
+           "evidence": text.get("evidence") or None, "impact": text.get("impact") or None}
+    with _conn() as conn:
+        conn.execute("PRAGMA secure_delete = ON")     # zero the old text in the file too
+        cur = conn.execute(
+            f"UPDATE reports SET {', '.join(f'{k} = ?' for k in new)}, rewritten_at = ? WHERE id = ? AND source = 'user'",
+            (*new.values(), now, report_id))
+        if not cur.rowcount:
+            return False
+        conn.execute("UPDATE report_history SET old_value = NULL, new_value = NULL WHERE report_id = ?"
+                     f" AND field IN ({','.join('?' for _ in _TEXT_FIELDS)})", (report_id, *_TEXT_FIELDS))
+        conn.execute("INSERT INTO report_history (report_id, edited_by, field, old_value, new_value, edited_at)"
+                     " VALUES (?, ?, 'rewritten', NULL, NULL, ?)", (report_id, edited_by, now))
+        return True
+
+
 def public_report(row: dict[str, Any]) -> dict[str, Any]:
     """Coerce the integer human_verified column to the bool the API exposes."""
     row["human_verified"] = bool(row.get("human_verified"))
@@ -693,7 +758,7 @@ def update_report_fields(report_id: int, fields: dict[str, Any], edited_by: str 
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     with _conn() as conn:
         old_row = conn.execute(
-            f"SELECT {', '.join(updates.keys())} FROM reports WHERE id = ?", (report_id,)
+            f"SELECT {', '.join(updates.keys())}, rewritten_at FROM reports WHERE id = ?", (report_id,)
         ).fetchone()
         if old_row is None:
             return False
@@ -703,7 +768,10 @@ def update_report_fields(report_id: int, fields: dict[str, Any], edited_by: str 
         )
         now = int(time.time())
         history_rows = [
-            (report_id, edited_by, field, old_row[field], str(new_val), now)
+            # A correction of a rewritten report may take out a name that slipped
+            # through, so the history must not keep it.
+            (report_id, edited_by, field, None, None, now) if old_row["rewritten_at"] and field in _TEXT_FIELDS
+            else (report_id, edited_by, field, old_row[field], str(new_val), now)
             for field, new_val in updates.items()
             if old_row[field] != new_val
         ]

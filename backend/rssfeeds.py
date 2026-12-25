@@ -103,6 +103,13 @@ def normalize_url(url: str) -> str:
                        p.params, urlencode(q), "")).rstrip("/")
 
 
+def url_key(url: str) -> str:
+    """One page, one key: no scheme, no www/mobile host, no tracking tags."""
+    p = urlparse(normalize_url(url))
+    host = re.sub(r"^(?:www|m|mobile|amp)\.", "", (p.netloc or "").lower())
+    return f"{host}{p.path.rstrip('/')}" + (f"?{p.query}" if p.query else "")
+
+
 def normalize_title(title: str) -> str:
     """For duplicate detection: case, accents, punctuation, a trailing
     ' - Publisher' / ' | Publisher' tag and whitespace do not matter."""
