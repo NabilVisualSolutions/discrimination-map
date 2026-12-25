@@ -917,3 +917,20 @@ def test_the_gate_can_find_and_merge_repeats_of_one_event():
     items = client.get("/api/gate/leads", headers=GATE).json()["items"]
     assert [(i["incident_id"], i["links"]) for i in items] == [(first, 2)]
     assert listed()["total"] == 1
+
+
+def test_a_merged_entry_neither_moves_the_pin_nor_loses_later_posts():
+    a = lead("Moschee in Halle beschmiert, Polizei ermittelt", ts=NOW - 3600)
+    b = lead("Vandals deface a place of worship overnight", place="Germany", lat=51.0, lon=9.0, source="rss")
+    incidents.assign_new()
+    keep, other = group_of(a), group_of(b)
+    assert keep != other
+    was = client.get(f"/api/incidents/{keep}").json()
+    assert gate(other, action="merge", into=keep).status_code == 200
+    now = client.get(f"/api/incidents/{keep}").json()
+    assert (now["title"], now["place"], now["lat"]) == (was["title"], was["place"], was["lat"])
+    assert now["n_leads"] == 2
+    c = lead("Vandals deface a place of worship overnight", place="Germany", lat=51.0, lon=9.0)
+    incidents.assign_new()
+    assert group_of(c) == other, "it joins the merged entry"
+    assert client.get(f"/api/incidents/{keep}").json()["n_leads"] == 3 and listed()["total"] == 1

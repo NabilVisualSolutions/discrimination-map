@@ -354,10 +354,15 @@ def assign_new(limit: Optional[int] = None) -> int:
         if not rows:
             return 0
         idx = _Index()
+        # Merged entries are compared too, so a new post about a grouped event
+        # lands in that group (through `merged_into`) and not in a new entry.
+        merged = set()
         for r in conn.execute(
-                "SELECT id, group_key, place, first_seen, last_seen FROM incidents WHERE origin = 'leads'"
-                " AND merged_into IS NULL AND review != 'rejected' AND group_key IS NOT NULL AND last_seen >= ?"
+                "SELECT id, merged_into, group_key, place, first_seen, last_seen FROM incidents WHERE origin = 'leads'"
+                " AND review != 'rejected' AND group_key IS NOT NULL AND last_seen >= ?"
                 " ORDER BY id", (rows[0]["ts"] - WINDOW_S,)):
+            if r["merged_into"] is not None:
+                merged.add(r["id"])
             idx.add(r["id"], json.loads(r["group_key"]), r["place"], r["first_seen"], r["last_seen"])
         now = int(time.time())
         links, touched = [], set()
@@ -384,6 +389,8 @@ def assign_new(limit: Optional[int] = None) -> int:
                           for i in touched])
         # Never automatic for an incident the gate has already decided on.
         for lose, win in idx.overlapping(touched):
+            if lose in merged or win in merged:
+                continue
             done = conn.execute("UPDATE incidents SET merged_into = ? WHERE id = ? AND review = 'lead'"
                                 " AND NOT EXISTS (SELECT 1 FROM incident_log WHERE incident_id = ? AND action = 'restore')",
                                 (win, lose, lose))
@@ -505,8 +512,10 @@ def _root(iid: int, merged: dict[int, int]) -> int:
 
 def _compose(inc: sqlite3.Row, group: list[sqlite3.Row], n_sources: int) -> dict[str, Any]:
     human = any(g["human_verified"] and g["status"] == "verified" for g in group)
+    # The entry others were merged into decides title, place and pin: a merged
+    # post with a wrong or vaguer place must not move them.
     lead = min(group, key=lambda g: (not (g["human_verified"] and g["status"] == "verified"), not g["located"],
-                                     _SOURCE_RANK.get(g["source"], 9), g["ts"], g["id"])) if group else None
+                                     g["incident_id"] != inc["id"], _SOURCE_RANK.get(g["source"], 9), g["ts"], g["id"])) if group else None
     checked = inc["review"] == "sources_checked"
     # Categories: the approved report's, else the group's most common specific one.
     if checked and inc["category"]:
