@@ -38,6 +38,24 @@ chunk or collected posts
    rewritten them without names or personal data.
 10. Each parallel run needs its own temporary browser. Shared ones mix up pages.
 
+## Guarding against invented facts
+
+The first trial (25 December 2026) produced invented police details, a source
+about a different event, and checks that approved almost anything. So every run
+works like this:
+
+- A script fetches the page text. Agents get that text, not a browser reading.
+  Tools that reformat pages have turned German dates into month/day.
+- Agents have no file access. A script writes the vault notes, so one run
+  cannot overwrite another's.
+- Every sentence of a draft comes with an exact quote and its page. A script
+  looks the quote up in the fetched text. Not found means the sentence goes.
+- Every number and date in a draft must stand on one of its pages.
+- The script, not the agent, fills in addresses, titles and dates of sources.
+- Each check contains one planted false sentence. A checker that misses it did
+  not check: the check is void and another agent repeats it. Planted sentences
+  are taken out before anything is sent to the map.
+
 ## Calls
 
 Every call needs these headers. The name identifies the agent and must stay the
@@ -47,6 +65,7 @@ same, because nobody may check their own draft.
 X-Agent-Token: $DXMAP_AGENT_TOKEN
 X-Agent-Name: hermes-<profile>        (a-z 0-9 _ . -)
 Content-Type: application/json
+User-Agent: dxmap-agent/1.0            (Python's default name is refused with 403, code 1010)
 ```
 
 | Step | Call | Body |

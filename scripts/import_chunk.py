@@ -232,7 +232,8 @@ def send(chunk: str, items: list[dict]) -> list[dict]:
         req = urllib.request.Request(
             f"{base}/api/agent/candidates", method="POST",
             data=json.dumps({"chunk": chunk, "items": items[i:i + BATCH]}).encode(),
-            headers={"Content-Type": "application/json", "X-Agent-Token": os.environ["DXMAP_AGENT_TOKEN"],
+            # Python's default client name is refused by the site's bot filter.
+            headers={"User-Agent": "dxmap-agent/1.0", "Content-Type": "application/json", "X-Agent-Token": os.environ["DXMAP_AGENT_TOKEN"],
                      "X-Agent-Name": os.environ.get("DXMAP_AGENT_NAME", "importer")})
         with urllib.request.urlopen(req, timeout=60) as r:
             done += json.load(r)["items"]

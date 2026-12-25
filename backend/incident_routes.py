@@ -278,7 +278,10 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
             y = view(x, False)
             w.writerow([_cell(y[c]) for c in cols] + [f"{str(request.base_url).rstrip('/')}/incidents/{x['id']}"])
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="dx-map-incidents.csv"'})
+                        # Cloudflare keeps .csv files for hours unless told not to, and
+                        # an incident hidden today must not stay downloadable.
+                        headers={"Content-Disposition": 'attachment; filename="dx-map-incidents.csv"',
+                                 "Cache-Control": "private, no-store"})
 
     @r.get("/api/incidents/{incident_id}")
     def incident_file(incident_id: int, request: Request, user: dict | None = Depends(auth.get_current_user)):

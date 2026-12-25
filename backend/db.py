@@ -541,7 +541,13 @@ def list_reports(
         # people-filed reports waiting for review ('pending'), dismissed and
         # irrelevant rows.
         q = ("SELECT * FROM reports WHERE (status = 'unverified'"
-             " OR (status = 'verified' AND human_verified = 1))")
+             " OR (status = 'verified' AND human_verified = 1))"
+             # An incident the quality gate hid takes its reports along, those
+             # of entries merged into it included. `restore` brings them back.
+             " AND (incident_id IS NULL OR incident_id NOT IN (WITH RECURSIVE hidden(id) AS ("
+             "SELECT id FROM incidents WHERE review = 'rejected' AND merged_into IS NULL"
+             " UNION SELECT i.id FROM incidents i JOIN hidden h ON i.merged_into = h.id)"
+             " SELECT id FROM hidden))")
     params: list[Any] = []
     if located_only:
         q += " AND located = 1"
