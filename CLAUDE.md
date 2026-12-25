@@ -50,7 +50,7 @@ A `reports` row is a lead (one post or one filed report); an `incidents` row is 
 
 A report a person filed (`source='user'`) is never published in their own words: `POST /api/admin/reports/{id}/rewrite` replaces the text and removes the original from the row and `report_history`. While `rewritten_at` is NULL the row is raw: keep it away from the public, from agents and from outside services (`db.is_raw`).
 
-The research page (`/incidents`, its list, charts and CSV) also counts collected leads without a known place (`_PUBLIC` in `incidents.py`, owner decision 2026-12-25). The map and `GET /api/reports` show only what has a point.
+The research page (`/incidents`, its list, charts and CSV) also counts collected leads without a known place (`_PUBLIC` in `incidents.py`, owner decision 2026-12-25), without their text, place name or links until someone has checked them (`unread`), because many name private people. The map and `GET /api/reports` show only what has a point.
 
 Locations are shown in place unless the reporter chose to blur (`_public_point` in `app.py`). This replaced the older "always blur sensitive categories" rule.
 

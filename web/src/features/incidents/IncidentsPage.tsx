@@ -288,11 +288,12 @@ function Row({ x, categories }: { x: Incident; categories: Record<string, Catego
   const colour = categories[c]?.color ?? "#8a97ac"
   return (
     <>
-      <span className="ip-rt">{x.title}</span>
+      <span className="ip-rt">{x.unread ? t("l.unread") : x.title}</span>
       <span className="ip-rm">
         <b style={{ color: lift(colour) }}><CatIcon k={c} small />{categories[c]?.label ?? x.category}</b>
         <span>{t(DATE_LABEL[x.date_basis])} {showDate(x.date, i18n.language)}</span>
         {x.place && x.place !== "user-reported" ? <span>{x.place}</span> : x.lat == null && <span>{t("l.noPlace")}</span>}
+        {x.unread && <span>{Object.keys(x.lead_sources).map((k) => sourceName(k, t)).join(", ")}</span>}
         <span>{t("l.links", { n: x.n_leads + x.n_sources })}</span>
         <ReviewBadge r={{ status: x.review === "human" ? "verified" : "unverified", human_verified: x.review === "human", incident: x }} />
         {x.has_report && <span className="ip-nvs">{t("inc.nvs")}</span>}

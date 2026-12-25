@@ -825,7 +825,7 @@ def test_waiting_drafts_can_be_pinned_again(monkeypatch):
 
 def test_incidents_without_a_place_are_on_the_research_page_but_not_on_the_map():
     here = lead("Moschee in Halle beschmiert, Polizei ermittelt")
-    nowhere = lead("Rassistischer Angriff auf eine Familie", place=None, lat=None, lon=None)
+    nowhere = lead("Rassistischer Angriff auf Erika Beispiel", place=None, lat=None, lon=None)
     filed = lead("Someone told us, no place given", place=None, lat=None, lon=None, source="user")
     incidents.assign_new()
     ids = lambda **p: {x["id"] for x in listed(**p)["incidents"]}
@@ -835,8 +835,30 @@ def test_incidents_without_a_place_are_on_the_research_page_but_not_on_the_map()
     s = client.get("/api/incidents/stats?context=true").json()
     assert (s["total"], s["unplaced"], s["by_country"][""]) == (2, 1, 1)
     m = client.get("/api/incidents/map?context=true").json()
-    assert [p["id"] for p in m["incidents"]] == [group_of(here)] and m["total"] == 2
-    x = client.get(f"/api/incidents/{group_of(nowhere)}").json()
-    assert x["lat"] is None and len(x["leads"]) == 1
+    assert [p["id"] for p in m["incidents"]] == [group_of(here)] and m["total"] == 1
     assert client.get(f"/api/incidents/{group_of(filed)}").status_code == 404
-    assert str(group_of(nowhere)) in client.get("/api/incidents/export.csv?context=true").text
+
+    # Nobody has read it, so its text and link appear nowhere, search included.
+    one = client.get(f"/api/incidents/{group_of(nowhere)}")
+    assert one.json()["unread"] and one.json()["leads"] == [] and one.json()["title"] == ""
+    csv_text = client.get("/api/incidents/export.csv?context=true").text
+    assert f"/incidents/{group_of(nowhere)}" in csv_text
+    for text in (one.text, csv_text, client.get("/api/incidents?context=true").text):
+        assert "Beispiel" not in text
+    assert ids(q="Beispiel") == set()
+    assert group_of(nowhere) not in {t["incident_id"] for t in incidents.claim("agent:a", "researcher", 20)}
+
+    # A reviewer's check makes it readable.
+    db.set_status(nowhere, "verified", "someone@example.org", by_human=True)
+    x = client.get(f"/api/incidents/{group_of(nowhere)}").json()
+    assert not x["unread"] and x["title"] and len(x["leads"]) == 1
+
+
+def test_a_lead_without_a_place_does_not_change_an_incident_that_has_one():
+    a = lead("Moschee in Halle beschmiert, Polizei ermittelt")
+    incidents.assign_new()
+    was = client.get(f"/api/incidents/{group_of(a)}").json()
+    b = lead("Halle mosque attack, says Erika Beispiel", place=None, lat=None, lon=None)
+    with db._conn() as conn:
+        conn.execute("UPDATE reports SET incident_id = ? WHERE id = ?", (group_of(a), b))
+    assert client.get(f"/api/incidents/{group_of(a)}").json() == was
