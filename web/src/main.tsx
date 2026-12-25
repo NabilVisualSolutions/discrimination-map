@@ -9,7 +9,9 @@ import "./theme.css"
 import "./ui.css"
 import "./features/incidents/incidents.css"
 import { initAnalyticsIfConsented } from "./lib/analytics"
+import { applyTheme } from "./lib/theme"
 
+applyTheme()
 initAnalyticsIfConsented()
 
 // Two pages, two downloads: the all-incidents page never loads the map code.

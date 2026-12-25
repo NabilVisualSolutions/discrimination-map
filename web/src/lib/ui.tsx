@@ -8,8 +8,8 @@ import { isHuman } from "./review"
 // Small pieces the map and the all-incidents page share.
 
 // Palette colours are mid-tones: fine for dots, bars and glow, too dim as text
-// on the dark canvas. Text in a category colour is lifted toward white.
-export const lift = (c: string) => `color-mix(in srgb, ${c} 55%, #ffffff)`
+// on the dark canvas. Text in a category colour is mixed toward the text colour.
+export const lift = (c: string) => `color-mix(in srgb, ${c} 55%, var(--ink))`
 
 // Only truly empty / whitespace-only text counts as missing.
 export const hasText = (s: string | null | undefined): s is string => !!s && s.trim().length > 0

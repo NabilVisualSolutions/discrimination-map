@@ -181,6 +181,8 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place", "raw")}
         # A collected lead is placed at the centre of the town its text names.
         y["town_centre"] = not x["own_location"] and not x["user_filed"] and x["lat"] is not None
+        # One person told us and nothing else mentions it: the map draws it as an account.
+        y["account"] = bool(x["user_filed"] and not x["raw"] and not x.get("n_sources"))
         if reviewer:
             return y
         y["title"] = strip_handles(x["title"])
