@@ -1,11 +1,13 @@
 """
-HTTP routes for incidents: the public pages, the agents and the gate.
+HTTP routes for incidents: the public pages, the volunteers, the agents, the gate.
 
 Three separate keys, each off until set, so holding one never grants another:
   DXMAP_AGENT_TOKEN    /api/agent/*  queue, candidates, drafts. Cannot publish.
-  DXMAP_GATE_TOKEN     /api/gate/*   approve, return, reject, merge, restore.
+  DXMAP_GATE_TOKEN     /api/gate/*   pass to the volunteers, return, reject, merge,
+                                     restore. Cannot publish.
   DXMAP_SERVICE_TOKEN  (app.py)      volunteer verdicts, "Human verified".
-Nothing here can set human_verified.
+A draft goes live only when a signed-in volunteer approves it
+(/api/admin/incidents/*). Nothing here can set human_verified.
 """
 from __future__ import annotations
 
@@ -62,6 +64,8 @@ class Candidate(BaseModel):
     summary: str | None = Field(default=None, max_length=1500)
     kind: str | None = Field(default=None, max_length=100)
     links: list[str] = Field(default_factory=list, max_length=5)
+    note: str | None = Field(default=None, max_length=400)      # what the chunk reader was unsure about
+    corrects: int | None = None                                 # incident this item corrects
 
 
 class Chunk(BaseModel):
@@ -114,6 +118,33 @@ class DraftBody(BaseModel):
     draft: Draft
 
 
+class Finding(BaseModel):
+    url: str = Field(max_length=1000, pattern=r"^https?://[^\s/]+\.[^\s]+$")
+    publisher: str = Field(min_length=2, max_length=120)
+    title: str = Field(min_length=3, max_length=300)
+    published_on: str | None = None
+    language: str | None = Field(default=None, max_length=8)
+    says: str = Field(min_length=3, max_length=800)
+    # False: a page worth knowing (background, a similar case) that is not about this event.
+    same_incident: bool
+
+    _date = field_validator("published_on")(Source._date.__func__)
+
+
+class Research(BaseModel):
+    """Everything one researcher found on the open web about one incident."""
+    searches: list[str] = Field(min_length=3, max_length=40)     # the queries, so the search can be judged
+    findings: list[Finding] = Field(default_factory=list, max_length=40)
+    disagreements: list[str] = Field(default_factory=list, max_length=12)
+    not_found: list[str] = Field(default_factory=list, max_length=12)
+    possible_duplicates: list[int] = Field(default_factory=list, max_length=10)
+
+
+class ResearchBody(BaseModel):
+    incident_id: int
+    research: Research
+
+
 class CheckBody(BaseModel):
     incident_id: int
     draft_id: int
@@ -123,9 +154,15 @@ class CheckBody(BaseModel):
 
 
 class GateBody(BaseModel):
-    action: Literal["approve", "return", "reject", "merge", "restore"]
+    action: Literal["pass", "return", "reject", "merge", "restore"]
     draft_id: int | None = None
     into: int | None = None
+    note: str = Field(default="", max_length=1000)
+
+
+class VolunteerBody(BaseModel):
+    draft_id: int
+    action: Literal["approve", "refuse", "comment"]
     note: str = Field(default="", max_length=1000)
 
 
@@ -137,7 +174,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
 
     def view(x: dict[str, Any], reviewer: bool) -> dict[str, Any]:
         """An incident as this visitor may see it."""
-        y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place")}
+        y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place", "raw")}
         # A collected lead is placed at the centre of the town its text names.
         y["town_centre"] = not x["own_location"] and not x["user_filed"] and x["lat"] is not None
         if reviewer:
@@ -195,8 +232,11 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         leads = [x for x in placed if x["review"] == "lead"][:max(0, MAP_LIMIT - len(checked))]
         shown = sorted(checked + leads, key=lambda x: (x["ts"], x["id"]), reverse=True)
         drop = ("categories", "lead_sources", "country", "status")
-        return {"total": len(items),
-                "incidents": [{k: v for k, v in view(x, reviewer).items() if k not in drop} for x in shown]}
+        pins = [{k: v for k, v in view(x, reviewer).items() if k not in drop} for x in shown]
+        for p in pins:
+            if len(p["title"]) > 160:       # whole posts as titles were most of the download
+                p["title"] = p["title"][:157].rstrip() + "…"
+        return {"total": len(items), "incidents": pins}
 
     @r.get("/api/incidents")
     def incident_list(request: Request, f: dict = Depends(filters),
@@ -253,7 +293,27 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
             lead["human_verified"] = bool(lead["human_verified"])
         return y
 
-    # ---- moderators -------------------------------------------------------- #
+    # ---- volunteers -------------------------------------------------------- #
+
+    @r.get("/api/admin/incidents/review")
+    def volunteer_queue(_: dict = Depends(auth.require_role("ADMIN", "VERIFIER"))):
+        """Investigated incidents waiting for a volunteer's decision."""
+        return {"drafts": incidents.drafts("ready")}
+
+    @r.post("/api/admin/incidents/{incident_id}/review")
+    def volunteer_decide(incident_id: int, body: VolunteerBody,
+                         user: dict = Depends(auth.require_role("ADMIN", "VERIFIER"))):
+        """Approve puts it live, refuse ends it, a comment sends it back to the agents."""
+        note = body.note.strip()
+        if body.action == "approve":
+            _run(incidents.approve, incident_id, body.draft_id, user["email"])
+        elif body.action == "refuse":
+            _run(incidents.refuse, incident_id, body.draft_id, user["email"], note)
+        else:
+            if len(note) < 3:
+                raise HTTPException(status_code=422, detail="write a comment")
+            _run(incidents.send_back, incident_id, body.draft_id, user["email"], note, "ready")
+        return {"id": incident_id, "action": body.action}
 
     @r.post("/api/admin/incidents/{incident_id}/{action}")
     def moderate_incident(incident_id: int, action: Literal["reject", "restore"],
@@ -272,10 +332,18 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         return {"items": incidents.add_candidates(body.chunk, [i.model_dump() for i in body.items], who)}
 
     @r.post("/api/agent/tasks")
-    def agent_tasks(role: Literal["investigator", "checker"] = "investigator",
+    def agent_tasks(role: Literal["researcher", "investigator", "checker", "followup"] = "researcher",
                     n: int = Query(default=1, ge=1, le=10), who: str = Depends(require_agent)):
         """Lease tasks for 45 minutes. POST, because taking a task changes it."""
         return {"tasks": incidents.claim(who, role, n)}
+
+    @r.post("/api/agent/research", status_code=201)
+    def agent_research(body: ResearchBody, who: str = Depends(require_agent)):
+        """The deep web search that comes before a write-up."""
+        d = body.research.model_dump()
+        for f in d["findings"]:
+            f["title"], f["says"] = strip_handles(f["title"]), strip_handles(f["says"])
+        return {"research_id": _run(incidents.add_draft, body.incident_id, who, "researcher", d)}
 
     @r.post("/api/agent/drafts", status_code=201)
     def agent_draft(body: DraftBody, who: str = Depends(require_agent)):
@@ -286,6 +354,15 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
             raise HTTPException(status_code=422, detail=str(e))
         if d["category"] in ("far_right_mention", "user_report"):
             raise HTTPException(status_code=422, detail="an investigated incident needs a specific category")
+        # An article cannot come out before the event it reports. The usual cause
+        # is a date like 12.09. read as December 9.
+        when = d["occurred_on"]
+        for s in d["sources"]:
+            pub = s["published_on"]
+            if pub and pub[:len(when)] < when[:len(pub)]:
+                hint = incidents.swapped(when)
+                raise HTTPException(status_code=422, detail=f"occurred_on {when} is after {s['url']} was published ({pub})"
+                                    + (f"; day and month mixed up? {hint}" if hint else ""))
         if d["lat"] is None or d["lon"] is None:
             hit = geolocate.from_offline(f"in {d['place']}")
             d["lat"], d["lon"] = (hit[0], hit[1]) if hit else (None, None)
@@ -305,16 +382,16 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
 
     @r.get("/api/gate/drafts")
     def gate_drafts(_: str = Depends(require_gate)):
-        return {"drafts": incidents.open_drafts()}
+        return {"drafts": incidents.drafts("open")}
 
     @r.post("/api/gate/incidents/{incident_id}")
     def gate_decide(incident_id: int, body: GateBody, who: str = Depends(require_gate)):
-        if body.action in ("approve", "return") and body.draft_id is None:
+        if body.action in ("pass", "return") and body.draft_id is None:
             raise HTTPException(status_code=422, detail="draft_id is required")
         if body.action == "merge" and body.into is None:
             raise HTTPException(status_code=422, detail="into is required")
-        if body.action == "approve":
-            _run(incidents.approve, incident_id, body.draft_id, who)
+        if body.action == "pass":
+            _run(incidents.pass_gate, incident_id, body.draft_id, who, body.note)
         elif body.action == "return":
             _run(incidents.send_back, incident_id, body.draft_id, who, body.note)
         elif body.action == "reject":

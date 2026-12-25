@@ -60,7 +60,9 @@ export function ReportModal({
       : null
   )
   const [sensitiveOk, setSensitiveOk] = useState(false)
-  const [showExact, setShowExact] = useState(false)
+  // In place unless the reporter blurs it. For sexual violence and harassment
+  // blur is on until they turn it off themselves.
+  const [blurChoice, setBlurChoice] = useState<boolean | null>(null)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ id: number; status: string; edit_token: string } | null>(null)
@@ -70,6 +72,8 @@ export function ReportModal({
   const [widgetKey, setWidgetKey] = useState(0)
 
   const isSensitive = [...cats].some((c) => SENSITIVE.has(c))
+  const blur = blurChoice ?? isSensitive
+  const showExact = !blur
   const catEntries = useMemo(
     () => Object.entries(categories).sort((a, b) => a[1].label.localeCompare(b[1].label)),
     [categories]
@@ -111,7 +115,7 @@ export function ReportModal({
         setReason(r.reason ?? "")
         setEvidence(r.evidence ?? "")
         setImpact(r.impact ?? "")
-        setShowExact(!!r.show_exact)
+        setBlurChoice(!r.show_exact)
         if (r.occurred_at) setOccurred(toLocalInput(new Date(r.occurred_at * 1000)))
         if (r.lat != null && r.lon != null)
           setPicked({ lat: r.lat, lon: r.lon, label: r.place || `${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}` })
@@ -352,9 +356,9 @@ export function ReportModal({
             </div>
 
             <label className="rm-consent-row">
-              <input type="checkbox" checked={showExact} onChange={(e) => setShowExact(e.target.checked)} />
+              <input type="checkbox" checked={blur} onChange={(e) => setBlurChoice(e.target.checked)} />
               <span>
-                {t("rm.exactLabel")} <span className="rm-hint">{t("rm.exactHint")}</span>
+                {t("rm.blurLabel")} <span className="rm-hint">{t("rm.blurHint")}</span>
               </span>
             </label>
 

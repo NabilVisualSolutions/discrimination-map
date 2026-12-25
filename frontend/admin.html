@@ -121,6 +121,11 @@
       · <a href="#" id="logout" data-i18n="login.logout">Log out</a>
     </p>
 
+    <div class="section" id="waiting" role="status" style="display:none">
+      <b id="waitingText"></b>
+      <button class="rowbtn ok" id="waitingShow" data-i18n="admin.waitingShow">Show them</button>
+    </div>
+
     <div class="section">
       <div class="toolbar">
         <select id="filterStatus">
@@ -228,7 +233,7 @@
   </div>
 </div>
 
-<script src="/static/i18n.js?v=20261020a"></script>
+<script src="/static/i18n.js?v=20261225a"></script>
 <script>
 const I = window.DXMAP_I18N_RUNTIME;
 const t = I.t;
@@ -346,7 +351,24 @@ document.getElementById('findDupes').onclick = async () => {
   alert(data.duplicates.length + ' ' + t('admin.dupesFound'));
 };
 
+// Reports people filed stay private until someone here acts, so say so at once.
+const pageTitle = document.title;
+async function checkWaiting(){
+  const res = await fetch('/api/admin/reports?status=pending&limit=1', {credentials:'include'}).catch(() => null);
+  if(!res || !res.ok) return;
+  const n = (await res.json()).total;
+  document.getElementById('waiting').style.display = n ? '' : 'none';
+  document.getElementById('waitingText').textContent = t('admin.waiting') + ' ' + n;
+  document.title = n ? `(${n}) ${pageTitle}` : pageTitle;
+}
+document.getElementById('waitingShow').onclick = () => {
+  document.getElementById('filterStatus').value = 'pending'; offset = 0; loadReports();
+};
+if(new URLSearchParams(location.search).get('status') === 'pending') document.getElementById('filterStatus').value = 'pending';
+setInterval(() => { if(document.getElementById('app').style.display !== 'none' && !document.hidden) checkWaiting(); }, 60000);
+
 async function loadReports(){
+  checkWaiting();
   const status = document.getElementById('filterStatus').value;
   const qs = new URLSearchParams({limit: LIMIT, offset});
   if(status) qs.set('status', status);
@@ -361,11 +383,14 @@ async function loadReports(){
   }
   rows.innerHTML = data.reports.map(r => {
     const actions = [];
-    if(r.status !== 'verified') actions.push(`<button class="rowbtn ok" data-act="verified">${esc(t('admin.verify'))}</button>`);
-    if(r.status === 'pending') actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.publish'))}</button>`);
-    if(r.status === 'verified') actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.unverify'))}</button>`);
+    // A person's own words are rewritten without names before anything is published.
+    const raw = r.source === 'user' && !r.rewritten_at;
+    if(raw) actions.push(`<button class="rowbtn ok" data-act="rewrite">${esc(t('admin.rw.open'))}</button>`);
+    if(!raw && r.status !== 'verified') actions.push(`<button class="rowbtn ok" data-act="verified">${esc(t('admin.verify'))}</button>`);
+    if(!raw && r.status === 'pending') actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.publish'))}</button>`);
+    if(!raw && r.status === 'verified') actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.unverify'))}</button>`);
     if(r.status !== 'dismissed') actions.push(`<button class="rowbtn danger" data-act="dismissed">${esc(t('admin.dismiss'))}</button>`);
-    else actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.restore'))}</button>`);
+    else if(!raw) actions.push(`<button class="rowbtn" data-act="unverified">${esc(t('admin.restore'))}</button>`);
     actions.push(`<button class="rowbtn" data-act="edit">${esc(t('admin.edit'))}</button>`);
     actions.push(`<button class="rowbtn" data-act="history">${esc(t('admin.history'))}</button>`);
     if(me.role === 'ADMIN') actions.push(`<button class="rowbtn danger" data-act="delete">${esc(t('admin.delete'))}</button>`);
@@ -386,6 +411,7 @@ async function loadReports(){
     tr.querySelectorAll('button').forEach(btn=>btn.addEventListener('click', () => {
       if(btn.dataset.act === 'delete') deleteReport(id);
       else if(btn.dataset.act === 'edit') editReport(tr, id);
+      else if(btn.dataset.act === 'rewrite') rewriteReport(tr, data.reports.find(r => String(r.id) === id));
       else if(btn.dataset.act === 'history') toggleHistory(tr, id);
       else setStatus(id, btn.dataset.act);
     }));
@@ -396,6 +422,34 @@ async function setStatus(id, status){
   await fetch('/api/admin/reports/' + id, {method:'PATCH', credentials:'include',
     headers:{'Content-Type':'application/json'}, body: JSON.stringify({status})});
   loadReports();
+}
+
+function rewriteReport(tr, r){
+  const cell = tr.querySelector('[data-field="reason"]');
+  const box = (k, max, rows) => `<label class="meta" style="display:block;margin-top:8px">${esc(t('admin.rw.' + k))}
+    <textarea class="editbox" data-rw="${k}" rows="${rows}" maxlength="${max}">${esc(r[k] || '')}</textarea></label>`;
+  cell.innerHTML = `<p class="meta">${esc(t('admin.rw.hint'))}</p>
+    ${box('title', 300, 2)}${box('reason', 500, 4)}${box('evidence', 1000, 2)}${box('impact', 1000, 2)}
+    <label style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" data-rwtick> <span>${esc(t('admin.rw.tick'))}</span></label>
+    <p class="meta" role="alert" data-rwerr></p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button class="rowbtn ok" data-rwsend="verified">${esc(t('admin.rw.confirm'))}</button>
+      <button class="rowbtn" data-rwsend="unverified">${esc(t('admin.publish'))}</button>
+      <button class="rowbtn" data-editcancel>${esc(t('admin.cancel'))}</button>
+    </div>`;
+  const tick = cell.querySelector('[data-rwtick]'), err = cell.querySelector('[data-rwerr]');
+  cell.querySelectorAll('textarea').forEach(a => a.oninput = () => { tick.checked = false; });
+  cell.querySelectorAll('[data-rwsend]').forEach(b => b.onclick = async () => {
+    if(!tick.checked){ err.textContent = t('admin.rw.needTick'); return; }
+    const body = {status: b.dataset.rwsend, no_personal_data: true};
+    cell.querySelectorAll('textarea').forEach(a => { body[a.dataset.rw] = a.value.trim(); });
+    const res = await fetch(`/api/admin/reports/${r.id}/rewrite`, {method:'POST', credentials:'include',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    if(res.ok){ loadReports(); return; }
+    const d = (await res.json().catch(() => ({}))).detail;
+    err.textContent = Array.isArray(d) ? d.map(x => x.msg.replace(/^Value error, /, '')).join('. ') : (d || res.status);
+  });
+  cell.querySelector('[data-editcancel]').onclick = () => loadReports();
 }
 
 function editReport(tr, id){

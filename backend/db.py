@@ -197,6 +197,10 @@ _MIGRATIONS: list[tuple[str, str]] = [
     # The link without scheme, www or tracking tags. UNIQUE (index below), so
     # the database itself refuses the same page twice.
     ("reports", "ALTER TABLE reports ADD COLUMN url_key TEXT"),
+    # When a volunteer or admin rewrote a person's report without names or
+    # personal data. NULL on a report from a person means: their own words, for
+    # reviewers' eyes only, never for the map, an agent or an outside service.
+    ("reports", "ALTER TABLE reports ADD COLUMN rewritten_at INTEGER"),
 ]
 
 # How a report_history row counts as a human decision. edited_by is 'self'
@@ -563,6 +567,7 @@ def list_reports(
             # cannot be matched to a single logged request. Reviewers, and
             # automated sources (public posts anyway), keep exact times.
             row["created_at"] -= row["created_at"] % 900
+            row.pop("rewritten_at", None)       # when a volunteer was at work
         out.append(row)
     return out
 
@@ -670,6 +675,40 @@ def set_status(report_id: int, status: str, edited_by: str = "unknown", by_human
         return cur.rowcount > 0
 
 
+# What a person typed, in their own words.
+_TEXT_FIELDS = ("title", "body", "reason", "evidence", "impact")
+
+
+def is_raw(row: dict[str, Any]) -> bool:
+    """A person's report nobody has rewritten yet."""
+    return row["source"] == "user" and not row["rewritten_at"]
+
+
+def rewrite_report(report_id: int, text: dict[str, Any], edited_by: str) -> bool:
+    """
+    Replace what a person wrote with a reviewer's version without names or
+    personal data (owner decision 2026-12-25). The original is overwritten, not
+    kept: neither in the row nor in the history of earlier edits. Fields the
+    reviewer left out become empty. Backups made before still hold it until
+    they are rotated out.
+    """
+    now = int(time.time())
+    new = {"title": text["title"], "body": text["reason"], "reason": text["reason"],
+           "evidence": text.get("evidence") or None, "impact": text.get("impact") or None}
+    with _conn() as conn:
+        conn.execute("PRAGMA secure_delete = ON")     # zero the old text in the file too
+        cur = conn.execute(
+            f"UPDATE reports SET {', '.join(f'{k} = ?' for k in new)}, rewritten_at = ? WHERE id = ? AND source = 'user'",
+            (*new.values(), now, report_id))
+        if not cur.rowcount:
+            return False
+        conn.execute("UPDATE report_history SET old_value = NULL, new_value = NULL WHERE report_id = ?"
+                     f" AND field IN ({','.join('?' for _ in _TEXT_FIELDS)})", (report_id, *_TEXT_FIELDS))
+        conn.execute("INSERT INTO report_history (report_id, edited_by, field, old_value, new_value, edited_at)"
+                     " VALUES (?, ?, 'rewritten', NULL, NULL, ?)", (report_id, edited_by, now))
+        return True
+
+
 def public_report(row: dict[str, Any]) -> dict[str, Any]:
     """Coerce the integer human_verified column to the bool the API exposes."""
     row["human_verified"] = bool(row.get("human_verified"))
@@ -719,7 +758,7 @@ def update_report_fields(report_id: int, fields: dict[str, Any], edited_by: str 
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     with _conn() as conn:
         old_row = conn.execute(
-            f"SELECT {', '.join(updates.keys())} FROM reports WHERE id = ?", (report_id,)
+            f"SELECT {', '.join(updates.keys())}, rewritten_at FROM reports WHERE id = ?", (report_id,)
         ).fetchone()
         if old_row is None:
             return False
@@ -729,7 +768,10 @@ def update_report_fields(report_id: int, fields: dict[str, Any], edited_by: str 
         )
         now = int(time.time())
         history_rows = [
-            (report_id, edited_by, field, old_row[field], str(new_val), now)
+            # A correction of a rewritten report may take out a name that slipped
+            # through, so the history must not keep it.
+            (report_id, edited_by, field, None, None, now) if old_row["rewritten_at"] and field in _TEXT_FIELDS
+            else (report_id, edited_by, field, old_row[field], str(new_val), now)
             for field, new_val in updates.items()
             if old_row[field] != new_val
         ]

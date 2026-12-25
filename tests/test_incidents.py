@@ -80,7 +80,16 @@ def candidate(title="Fire at a mosque in Halle", date="2026-12-01", place="Halle
     return r.json()["items"][0]
 
 
-def submit(iid, d=None, who="hermes-1"):
+def research(iid, who="hermes-0", **kw):
+    f = dict(url="https://register.example/7", publisher="Register", title="Fire at Halle mosque", says="Door burned",
+             same_incident=True)
+    return client.post("/api/agent/research", headers=agent(who), json={"incident_id": iid, "research": {
+        "searches": ["Halle Moschee Brand", "Halle mosque fire", "incendie mosquée Halle"], "findings": [f], **kw}})
+
+
+def submit(iid, d=None, who="hermes-1", researched=True):
+    if researched:
+        assert research(iid).status_code == 201
     return client.post("/api/agent/drafts", headers=agent(who), json={"incident_id": iid, "draft": d or draft()})
 
 
@@ -94,11 +103,31 @@ def gate(iid, **body):
     return client.post(f"/api/gate/incidents/{iid}", headers=GATE, json=body)
 
 
-def published(d=None):
-    iid = candidate()["incident_id"]
+def volunteer():
+    uid = db.create_user("m@example.org", "pass-word-12345", "VERIFIER") or db.get_user_by_email("m@example.org")["id"]
+    c = TestClient(app_module.app)
+    c.cookies.set("dxmap_session", db.create_session(uid))
+    return c
+
+
+def decide(iid, did, action="approve", note="", by=None):
+    return (by or volunteer()).post(f"/api/admin/incidents/{iid}/review",
+                                    json={"draft_id": did, "action": action, "note": note})
+
+
+def ready(d=None, **kw):
+    """A draft that passed the quality gate and waits for the volunteers."""
+    iid = candidate(**kw)["incident_id"]
     did = submit(iid, d).json()["draft_id"]
     check(iid, did)
-    r = gate(iid, action="approve", draft_id=did)
+    r = gate(iid, action="pass", draft_id=did)
+    assert r.status_code == 200, r.text
+    return iid, did
+
+
+def published(d=None, **kw):
+    iid, did = ready(d, **kw)
+    r = decide(iid, did)
     assert r.status_code == 200, r.text
     return iid
 
@@ -167,6 +196,14 @@ def test_grouping_works_across_runs():
     assert group_of(a) == group_of(b)
 
 
+def test_backfill_in_batches_groups_like_one_run():
+    for i in range(3):
+        lead("Arson attack on mosque in Halle", ts=NOW + i * DAY)
+        lead(f"Entirely separate matter {i}", place=f"Place{i}, DE")
+    assert incidents.backfill(batch=2) == 6
+    assert sorted(x["n_leads"] for x in incidents.snapshot(False)) == [1, 1, 1, 3]
+
+
 def test_taking_down_every_lead_takes_the_incident_down_at_once():
     a = lead("Arson attack on mosque in Halle")
     incidents.assign_new()
@@ -179,6 +216,16 @@ def test_taking_down_every_lead_takes_the_incident_down_at_once():
     assert listed()["total"] == 0
 
 
+def test_only_changes_to_the_public_list_make_it_rebuild():
+    a = lead("Arson attack on mosque in Halle")
+    incidents.assign_new()
+    n = incidents.revision()
+    lead("Something newly collected in Leipzig", place="Leipzig, DE")
+    assert incidents.revision() == n                # not grouped yet, so in no list
+    db.set_status(a, "dismissed")
+    assert incidents.revision() > n
+
+
 # ---- chunks and agents ----------------------------------------------------- #
 
 def test_the_same_chunk_twice_adds_nothing_and_stays_private():
@@ -187,6 +234,53 @@ def test_the_same_chunk_twice_adds_nothing_and_stays_private():
     assert again["incident_id"] == first["incident_id"]
     assert listed()["total"] == 0
     assert client.get(f"/api/incidents/{first['incident_id']}").status_code == 404
+
+
+def _row(iid):
+    with db._conn() as c:
+        return dict(c.execute("SELECT occurred_on, place, review FROM incidents WHERE id = ?", (iid,)).fetchone())
+
+
+def test_a_corrected_date_updates_the_incident_instead_of_adding_one():
+    iid = candidate(date="2026-12-09")["incident_id"]                 # really 12.09.
+    did = submit(iid, draft(occurred_on="2026-12-09", sources=[dict(draft()["sources"][0], published_on="2026-12-10")])).json()["draft_id"]
+    got = candidate(date="2026-09-12")
+    assert (got["result"], got["incident_id"], got["changed"]) == ("updated", iid, ["occurred_on"])
+    assert _row(iid)["occurred_on"] == "2026-09-12"
+    assert check(iid, did).status_code == 201 and gate(iid, action="pass", draft_id=did).status_code == 409   # draft on the old date
+    t = client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"][0]
+    assert t["given"]["date"] == "2026-09-12" and "2026-12-09 -> 2026-09-12" in t["returned_because"]
+    assert candidate(date="2026-12-09")["result"] == "already_given"  # the old chunk again does not undo it
+    assert _row(iid)["occurred_on"] == "2026-09-12"
+
+
+def test_the_same_registry_page_is_the_same_incident_but_a_list_page_is_not():
+    page = ["https://www.berliner-register.de/vorfall/0c1f-22/"]
+    a = candidate(title="Slurs at a station", links=page)
+    b = candidate(title="Transphobic insult, Lichtenberg", place="Berlin", links=page)
+    assert b["result"] == "updated" and b["incident_id"] == a["incident_id"]
+    both = ["https://www.berliner-register.de/chronik"]
+    c, d = candidate(title="Poster torn down", links=both), candidate(title="Man insulted in a shop", links=both)
+    assert c["incident_id"] != d["incident_id"]
+
+
+def test_the_same_title_and_place_on_another_day_is_another_incident():
+    a, b = candidate(date="2026-10-20"), candidate(date="2026-11-23")
+    assert b["result"] == "queued" and a["incident_id"] != b["incident_id"]
+
+
+def test_correcting_a_live_incident_only_queues_a_follow_up():
+    iid = published()
+    assert candidate(date="2026-01-12", corrects=iid)["result"] == "updated"
+    assert client.get(f"/api/incidents/{iid}").json()["date"] == "2026-12-01"
+    t = client.post("/api/agent/tasks?role=followup", headers=agent()).json()["tasks"]
+    assert t[0]["incident_id"] == iid and "2026-01-12" in t[0]["returned_because"]
+
+
+def test_a_date_after_the_article_is_refused_as_a_mix_up():
+    late = draft(occurred_on="2026-12-09", sources=[dict(draft()["sources"][0], published_on="2026-09-14")])
+    r = submit(candidate()["incident_id"], late)
+    assert r.status_code == 422 and "2026-09-12" in r.json()["detail"]
 
 
 def test_a_candidate_names_the_incident_it_may_duplicate():
@@ -205,10 +299,33 @@ def test_parallel_agents_never_get_the_same_task():
     assert len(a) == len(b) == 2 and not a & b and not c
 
 
+def test_deep_research_comes_before_the_write_up_and_its_links_are_published():
+    iid = candidate()["incident_id"]
+    tasks = lambda role, who: client.post(f"/api/agent/tasks?role={role}", headers=agent(who)).json()["tasks"]  # noqa: E731
+    assert tasks("investigator", "w1") == []                       # nothing researched yet
+    assert submit(iid, researched=False).status_code == 409
+    assert tasks("researcher", "r1")[0]["incident_id"] == iid
+    other = dict(url="https://news.example/other-case", publisher="News", title="Another case", says="A similar fire",
+                 same_incident=False)
+    same = dict(other, url="https://paper.example/halle", title="Halle: fire at mosque", same_incident=True)
+    assert research(iid, "r1", searches=["only one"]).status_code == 422
+    assert research(iid, "r1", findings=[same, other]).status_code == 201
+    assert tasks("researcher", "r1") == []                         # not searched twice
+    t = tasks("investigator", "w1")[0]
+    assert t["research"]["findings"][0]["url"] == same["url"]
+    did = submit(iid, researched=False).json()["draft_id"]
+    check(iid, did)
+    gate(iid, action="pass", draft_id=did)
+    decide(iid, did)
+    x = client.get(f"/api/incidents/{iid}").json()
+    assert [m["url"] for m in x["mentions"]] == [same["url"]]     # the unrelated page is not listed
+    assert len(x["sources"]) == 1 and x["n_sources"] == 2
+
+
 def test_agent_cannot_reach_the_gate_or_mark_human_verified():
     iid = candidate()["incident_id"]
     did = submit(iid).json()["draft_id"]
-    r = client.post(f"/api/gate/incidents/{iid}", headers=agent(), json={"action": "approve", "draft_id": did})
+    r = client.post(f"/api/gate/incidents/{iid}", headers=agent(), json={"action": "pass", "draft_id": did})
     assert r.status_code == 401
     r = client.post("/api/service/review/1", headers=agent(), json={"status": "verified", "moderator": "vol_" + "a" * 32})
     assert r.status_code in (401, 503)
@@ -237,10 +354,10 @@ def test_approval_publishes_the_report_but_never_as_human_verified():
 def test_approval_needs_a_separate_supporting_check():
     iid = candidate()["incident_id"]
     did = submit(iid).json()["draft_id"]
-    assert gate(iid, action="approve", draft_id=did).status_code == 409
+    assert gate(iid, action="pass", draft_id=did).status_code == 409
     assert check(iid, did, who="hermes-1").status_code == 409       # its own author
     check(iid, did, verdict="not_supported")
-    assert gate(iid, action="approve", draft_id=did).status_code == 409
+    assert gate(iid, action="pass", draft_id=did).status_code == 409
 
 
 def test_serious_incidents_need_two_publishers():
@@ -248,7 +365,7 @@ def test_serious_incidents_need_two_publishers():
     same = [dict(url=f"https://news.example/{i}", publisher="N1", title="Title", supports="All of it") for i in range(2)]
     did = submit(iid, draft(serious=True, sources=same)).json()["draft_id"]
     check(iid, did)
-    assert gate(iid, action="approve", draft_id=did).status_code == 409
+    assert gate(iid, action="pass", draft_id=did).status_code == 409
 
 
 @pytest.mark.parametrize("bad", [
@@ -263,10 +380,70 @@ def test_drafts_that_break_the_rules_are_refused(bad):
 def test_a_returned_draft_goes_back_to_the_queue_with_the_reason():
     iid = candidate()["incident_id"]
     did = submit(iid).json()["draft_id"]
-    assert client.post("/api/agent/tasks", headers=agent()).json()["tasks"] == []
+    assert client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"] == []
     assert gate(iid, action="return", draft_id=did, note="The date is not in the source").status_code == 200
-    t = client.post("/api/agent/tasks", headers=agent()).json()["tasks"][0]
+    t = client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"][0]
     assert t["incident_id"] == iid and t["returned_because"] == "The date is not in the source"
+
+
+def test_only_a_volunteer_puts_an_incident_live():
+    iid, did = ready()
+    assert listed()["total"] == 0 and client.get(f"/api/incidents/{iid}").status_code == 404
+    assert gate(iid, action="approve", draft_id=did).status_code == 422
+    for headers in ({}, agent(), GATE):
+        assert client.get("/api/admin/incidents/review", headers=headers).status_code == 401
+        r = client.post(f"/api/admin/incidents/{iid}/review", headers=headers, json={"draft_id": did, "action": "approve"})
+        assert r.status_code == 401
+    waiting = volunteer().get("/api/admin/incidents/review").json()["drafts"]
+    assert [d["id"] for d in waiting] == [did] and waiting[0]["checks"][0]["verdict"] == "supported"
+    assert decide(iid, did).status_code == 200
+    assert listed()["total"] == 1
+    assert decide(iid, did).status_code == 409      # already decided
+    assert volunteer().get("/api/admin/incidents/review").json()["drafts"] == []
+
+
+def test_a_draft_must_pass_the_gate_before_volunteers_can_approve_it():
+    iid = candidate()["incident_id"]
+    did = submit(iid).json()["draft_id"]
+    assert decide(iid, did).status_code == 409
+
+
+def test_a_refused_draft_never_goes_live_and_is_not_investigated_again():
+    iid, did = ready()
+    assert decide(iid, did, "refuse", "Not a hate crime").status_code == 200
+    assert listed()["total"] == 0
+    assert client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"] == []
+    gate(iid, action="restore")
+    assert len(client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"]) == 1
+
+
+def test_a_comment_goes_to_the_agents_and_comes_back_beside_the_next_draft():
+    iid, did = ready()
+    assert decide(iid, did, "comment", " ").status_code == 422
+    assert decide(iid, did, "comment", "Which mosque was it?").status_code == 200
+    t = client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"][0]
+    assert t["returned_because"] == "Which mosque was it?"
+    new = submit(iid).json()["draft_id"]
+    check(iid, new)
+    gate(iid, action="pass", draft_id=new)
+    d = volunteer().get("/api/admin/incidents/review").json()["drafts"][0]
+    assert d["id"] == new and [c["text"] for c in d["comments"]] == ["Which mosque was it?"]
+
+
+def test_a_follow_up_changes_the_live_report_only_after_a_volunteer_approves():
+    iid = published()
+    ask = lambda: client.post("/api/agent/tasks?role=followup", headers=agent()).json()["tasks"]  # noqa: E731
+    assert ask() == []                               # checked a moment ago
+    with db._conn() as c:
+        c.execute("UPDATE incidents SET checked_at = checked_at - ?", (30 * DAY,))
+    t = ask()[0]
+    assert t["incident_id"] == iid and t["published"]["sources"]
+    did = submit(iid, draft(outcome="A court convicted two people.")).json()["draft_id"]
+    check(iid, did)
+    gate(iid, action="pass", draft_id=did)
+    assert client.get(f"/api/incidents/{iid}").json()["nvs_report"]["outcome"] == "Police are investigating."
+    decide(iid, did)
+    assert client.get(f"/api/incidents/{iid}").json()["nvs_report"]["outcome"] == "A court convicted two people."
 
 
 def test_merge_keeps_every_link_and_can_be_undone():
@@ -277,7 +454,7 @@ def test_merge_keeps_every_link_and_can_be_undone():
     assert gate(group_of(a), action="merge", into=iid).status_code == 200
     assert listed()["total"] == 1
     merged = client.get(f"/api/incidents/{group_of(a)}").json()      # the old address still works
-    assert merged["id"] == iid and len(merged["leads"]) == 1 and len(merged["sources"]) == 1
+    assert merged["id"] == iid and len(merged["leads"]) == 1 and len(merged["sources"]) == 1 and len(merged["mentions"]) == 1
     assert gate(iid, action="merge", into=group_of(a)).status_code == 404    # no loop
     assert gate(group_of(a), action="restore").status_code == 200
     assert listed()["total"] == 2
@@ -288,10 +465,7 @@ def test_merge_keeps_every_link_and_can_be_undone():
 def test_investigated_places_are_exact_except_homes_and_shelters():
     x = client.get(f"/api/incidents/{published()}").json()
     assert (x["lat"], x["lon"], x["fuzzed"]) == (51.4825, 11.9701, False)
-    iid = candidate(title="Fire at asylum housing")["incident_id"]
-    did = submit(iid, draft(private_place=True)).json()["draft_id"]
-    check(iid, did)
-    gate(iid, action="approve", draft_id=did)
+    iid = published(draft(private_place=True), title="Fire at asylum housing")
     y = client.get(f"/api/incidents/{iid}").json()
     assert y["fuzzed"] is True and (y["lat"], y["lon"]) != (51.4825, 11.9701)
     assert "private_place" not in y
@@ -362,9 +536,7 @@ def test_a_moderator_can_hide_and_restore_a_whole_group():
     incidents.assign_new()
     iid = group_of(a)
     assert client.post(f"/api/admin/incidents/{iid}/reject").status_code == 401
-    uid = db.create_user("m@example.org", "pass-word-12345", "VERIFIER")
-    mod = TestClient(app_module.app)
-    mod.cookies.set("dxmap_session", db.create_session(uid))
+    mod = volunteer()
     assert mod.post(f"/api/admin/incidents/{iid}/reject").status_code == 200
     assert incidents.snapshot(False) == []
     assert mod.post(f"/api/admin/incidents/{iid}/restore").status_code == 200
@@ -377,3 +549,123 @@ def test_an_incident_page_and_a_takedown_notice():
     body = {"incident_id": iid, "reason": "This is about another town", "good_faith": True}
     assert client.post("/api/report-entry", json=body).status_code == 201
     assert client.post("/api/report-entry", json={**body, "incident_id": 99999}).status_code == 404
+
+
+# ---- reports from people --------------------------------------------------- #
+
+def _file(evidence="", **kw):
+    return client.post("/api/reports", json={"title": "Shouted at in the tram", "reason": "Two people were insulted",
+                                             "category": "harassment", "lat": 52.5, "lon": 13.4, "evidence": evidence, **kw})
+
+
+def test_a_persons_report_without_a_link_alerts_the_admins_at_once(monkeypatch):
+    sent = []
+    monkeypatch.setattr(app_module.mailer, "send", lambda to, subject, text: sent.append((to, subject, text)) or True)
+    db.create_user("boss@example.org", "pass-word-12345", "ADMIN")
+    db.create_user("helper@example.org", "pass-word-12345", "VERIFIER")
+    r = _file()
+    assert r.status_code == 201, r.text
+    assert [s[0] for s in sent] == ["boss@example.org"]
+    text = sent[0][1] + sent[0][2]
+    assert f"#{r.json()['id']}" in text and "/admin?status=pending" in text
+    # What the person wrote, where, and their edit key never travel by mail.
+    assert "insulted" not in text and "tram" not in text and "52.5" not in text and r.json()["edit_token"] not in text
+    incidents.assign_new()
+    assert listed()["total"] == 0                  # private until the admin acts
+    # Published as an unchecked lead it is never called human verified.
+    assert rewrite(r.json()["id"], status="unverified").status_code == 200
+    assert [x["review"] for x in listed()["incidents"]] == ["lead"]
+
+
+def rewrite(rid, by=None, **kw):
+    return (by or volunteer()).post(f"/api/admin/reports/{rid}/rewrite", json={
+        "title": "Insult in a tram", "reason": "Two people were insulted in a tram", "status": "verified",
+        "no_personal_data": True, **kw})
+
+
+def _personal():
+    """A report with a name in every field, edited once by the person."""
+    r = _file("Witness Erika Musterfrau", title="Erika Musterfrau insulted me", reason="Erika Musterfrau shouted at us",
+              impact="Erika Musterfrau scared us").json()
+    assert client.patch(f"/api/reports/{r['id']}", json={
+        "edit_token": r["edit_token"], "reason": "It was Erika Musterfrau who shouted"}).status_code == 200
+    incidents.assign_new()
+    return r
+
+
+def _whole_db():
+    with db._conn() as c:
+        return "\n".join(c.iterdump())
+
+
+def test_a_persons_words_are_never_published_as_written(monkeypatch):
+    monkeypatch.setattr(app_module, "SERVICE_TOKEN", "svc")
+    rid = _personal()["id"]
+    boss = volunteer()
+    for status in ("verified", "unverified"):
+        assert boss.patch(f"/api/admin/reports/{rid}", json={"status": status}).status_code == 409
+        assert client.post(f"/api/service/review/{rid}", headers={"X-Service-Token": "svc"},
+                           json={"status": status, "moderator": "vol_" + "a" * 32}).status_code == 409
+    assert listed()["total"] == 0
+    assert boss.patch(f"/api/admin/reports/{rid}", json={"status": "dismissed"}).status_code == 200
+
+
+def test_rewriting_leaves_no_trace_of_the_original():
+    r = _personal()
+    assert "Musterfrau" in _whole_db()
+    assert rewrite(r["id"]).status_code == 200
+    assert "Musterfrau" not in _whole_db()                    # row, history and incident log
+    x = client.get(f"/api/incidents/{listed()['incidents'][0]['id']}").json()
+    assert (x["title"], x["review"]) == ("Insult in a tram", "human")
+    assert "raw" not in x
+    # The person's own edit link cannot put the name back.
+    assert client.patch(f"/api/reports/{r['id']}", json={
+        "edit_token": r["edit_token"], "reason": "Erika Musterfrau"}).status_code == 409
+
+
+def test_a_later_correction_is_not_kept_in_the_history_either():
+    rid = _personal()["id"]
+    rewrite(rid, reason="A woman called Musterfrau shouted", status="unverified")
+    assert volunteer().patch(f"/api/admin/reports/{rid}/fields", json={"reason": "A woman shouted"}).status_code == 200
+    assert "Musterfrau" not in "".join(str(h) for h in db.get_report_history(rid))
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("Call me at erika@example.org", False), ("Call 0171 23456789 for more", False), ("Call +49 171 2345678", False),
+    ("Posted by @erika_m on her page", False), ("On 12.09.2026 at 18:30, line 20357 Hamburg", True),
+    ("See https://social.example/@press/11 for the photo", True), ("Between 2026-12-09 and 2026-12-10", True)])
+def test_personal_data_a_pattern_can_find_is_refused(text, ok):
+    assert (rewrite(_personal()["id"], reason=text).status_code == 200) is ok
+
+
+def test_the_reviewer_must_state_that_nothing_personal_is_left():
+    assert rewrite(_personal()["id"], no_personal_data=False).status_code == 422
+    assert client.post("/api/admin/reports/1/rewrite", json={}).status_code == 401
+    rid = lead("Arson attack on mosque in Halle")
+    assert rewrite(rid).status_code == 404                    # only reports from people
+
+
+def test_agents_never_see_a_persons_own_words():
+    rid = _personal()["id"]
+    def seen():
+        got = client.post("/api/agent/tasks?role=researcher&n=10", headers=agent()).json()
+        with db._conn() as c:
+            c.execute("UPDATE incidents SET claimed_until = 0")
+        return str(got) + str(candidate(title=f"Erika Musterfrau insulted people {time.time()}",
+                                        date=None, place=None)["possible_matches"])
+    with db._conn() as c:       # published before this rule existed
+        c.execute("UPDATE reports SET status = 'unverified' WHERE id = ?", (rid,))
+    assert "insulted me" not in seen() and "who shouted" not in seen()
+    rewrite(rid, status="unverified")
+    assert "Two people were insulted in a tram" in seen()
+
+
+def test_no_alert_when_a_link_is_given_and_a_flood_is_capped(monkeypatch):
+    sent = []
+    monkeypatch.setattr(app_module.mailer, "send", lambda *a: sent.append(a) or True)
+    monkeypatch.setenv("DXMAP_NOTIFY_EMAIL", "a@example.org")
+    assert _file("see https://news.example/story").status_code == 201
+    assert sent == []
+    for i in range(app_module.ALERTS_PER_HOUR + 5):
+        app_module.alert_admins(i, "violence")
+    assert len(sent) == app_module.ALERTS_PER_HOUR

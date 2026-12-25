@@ -6,13 +6,17 @@ row in `incidents` is the event those leads are about. This module owns
 
   * grouping leads into incidents (conservative; every link can be undone),
   * candidates handed over in chunks, which stay private,
-  * agent drafts, and the gate that turns a draft into an "NVS report",
+  * agent drafts, the quality gate, and the volunteers who publish a draft as
+    an "NVS report",
   * the public read model behind the map, the research page and the CSV export.
 
 Who may do what
   agent token  read the queue, add candidates, submit drafts. Nothing else.
-  gate token   approve, return, reject, merge. Grants "sources_checked".
-  a person     "human_verified" stays where it was: reports.human_verified,
+  gate token   pass a draft on to the volunteers, return, reject, merge.
+               Cannot publish.
+  a volunteer  signed in as VERIFIER or ADMIN: approve (goes live as
+               "sources_checked"), refuse, or comment (back to the agents).
+               "human_verified" stays where it was: reports.human_verified,
                set only by the admin and Pantheon endpoints. Never set here.
 
 Merging never moves rows: the losing incident keeps its leads and points at the
@@ -41,8 +45,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS incidents (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     -- lead: grouped from collected leads, not investigated.
-    -- candidate: from a chunk, private until the gate approves a draft.
-    -- sources_checked: the gate approved an NVS report. rejected: not shown.
+    -- candidate: from a chunk, private until a volunteer approves a draft.
+    -- sources_checked: a volunteer approved the NVS report. rejected: not shown.
     review        TEXT NOT NULL DEFAULT 'lead',
     merged_into   INTEGER REFERENCES incidents(id) ON DELETE SET NULL,
     origin        TEXT NOT NULL DEFAULT 'leads',   -- leads | chunk
@@ -75,7 +79,7 @@ CREATE TABLE IF NOT EXISTS incident_sources (
     publisher    TEXT,
     title        TEXT,
     published_on TEXT,
-    supports     TEXT,
+    supports     TEXT,        -- what the report takes from it; NULL: a page the research found that mentions it
     UNIQUE(incident_id, url_key)
 );
 CREATE INDEX IF NOT EXISTS idx_incident_sources_key ON incident_sources(url_key);
@@ -83,12 +87,13 @@ CREATE INDEX IF NOT EXISTS idx_incident_sources_key ON incident_sources(url_key)
 CREATE TABLE IF NOT EXISTS incident_drafts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     incident_id  INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
-    role         TEXT NOT NULL,            -- investigator | checker
+    role         TEXT NOT NULL,            -- researcher | investigator | checker
     agent        TEXT NOT NULL,
     draft_id     INTEGER,                  -- checker: the draft it checked
     verdict      TEXT,                     -- checker: supported | not_supported
     payload      TEXT NOT NULL,
-    state        TEXT NOT NULL DEFAULT 'open',  -- open | approved | returned | rejected
+    state        TEXT NOT NULL DEFAULT 'open',
+                 -- open (at the gate) | ready (with the volunteers) | approved | returned | refused | rejected
     created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_incident_drafts ON incident_drafts(incident_id, id);
@@ -122,7 +127,11 @@ def _triggers() -> str:
     out = []
     for table in ("reports", "incidents", "incident_sources"):
         for op in ("INSERT", "UPDATE", "DELETE"):
-            out.append(f"CREATE TRIGGER IF NOT EXISTS trg_{table}_{op.lower()}_rev AFTER {op} ON {table} "
+            # A report not grouped yet is in no list. Without this, each post the
+            # collector stores would make the next visitor rebuild everything.
+            when = {"INSERT": "WHEN NEW.incident_id IS NOT NULL ", "DELETE": "WHEN OLD.incident_id IS NOT NULL ",
+                    "UPDATE": "WHEN NEW.incident_id IS NOT NULL OR OLD.incident_id IS NOT NULL "}[op] if table == "reports" else ""
+            out.append(f"CREATE TRIGGER IF NOT EXISTS trg_{table}_{op.lower()}_rev AFTER {op} ON {table} {when}"
                        "BEGIN UPDATE incident_rev SET n = n + 1 WHERE id = 1; END;")
     return "\n".join(out)
 
@@ -374,6 +383,16 @@ def assign_new(limit: Optional[int] = None) -> int:
         return len(links)
 
 
+def backfill(batch: int = 1000) -> int:
+    """Group everything already stored, a batch per transaction: one long write
+    lock would turn away a person filing a report in the meantime."""
+    total = 0
+    while n := assign_new(batch):
+        total += n
+        time.sleep(0.05)
+    return total
+
+
 # --------------------------------------------------------------------------- #
 # Public read model                                                            #
 # --------------------------------------------------------------------------- #
@@ -382,6 +401,7 @@ def assign_new(limit: Optional[int] = None) -> int:
 _SOURCE_RANK = {"user": 0, "rss": 1, "news": 1, "wikipedia": 2, "youtube": 3, "reddit": 4, "mastodon": 5, "bluesky": 5}
 _cache: dict[bool, tuple[tuple, list[dict[str, Any]]]] = {}
 _cache_lock = threading.Lock()
+_build_lock = threading.Lock()
 
 
 def country_of(place: Optional[str]) -> Optional[str]:
@@ -413,6 +433,11 @@ def _day(ts: int) -> str:
 
 def snapshot(reviewer: bool) -> list[dict[str, Any]]:
     """Every visible incident, newest first. Cached until any row changes."""
+    with _build_lock:           # visitors arriving together wait for one rebuild instead of each doing it
+        return _snapshot(reviewer)
+
+
+def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
     with db._conn() as conn:
         rev = (db.DB_PATH, conn.execute("SELECT n FROM incident_rev WHERE id = 1").fetchone()["n"])
         with _cache_lock:
@@ -426,7 +451,7 @@ def snapshot(reviewer: bool) -> list[dict[str, Any]]:
             "SELECT id, merged_into FROM incidents WHERE merged_into IS NOT NULL")}
         for r in conn.execute(
                 "SELECT id, source, source_name, title, category, law, status, human_verified, show_exact, lat, lon,"
-                " place, located, created_at, COALESCE(occurred_at, created_at) AS ts, incident_id"
+                " rewritten_at, place, located, created_at, COALESCE(occurred_at, created_at) AS ts, incident_id"
                 f" FROM reports WHERE incident_id IS NOT NULL AND {where}"):
             leads[_root(r["incident_id"], merged)].append(r)
         n_src = dict(conn.execute("SELECT incident_id, COUNT(*) FROM incident_sources GROUP BY incident_id").fetchall())
@@ -496,6 +521,7 @@ def _compose(inc: sqlite3.Row, group: list[sqlite3.Row], n_sources: int) -> dict
         "status": lead["status"] if lead else "unverified",
         "show_exact": bool(lead and lead["show_exact"]),
         "user_filed": bool(lead and lead["source"] == "user"),
+        "raw": bool(lead and db.is_raw(lead)),
         "lead_sources": dict(collections.Counter(g["source"] for g in group)),
         "n_leads": len(group), "n_sources": n_sources,
         "has_report": bool(checked and inc["report"]),
@@ -602,7 +628,9 @@ def public_file(incident_id: int, reviewer: bool = False) -> Optional[dict[str, 
                 del lead[k]
     approved = inc["review"] == "sources_checked" and inc["report"]
     return {**item, "nvs_report": json.loads(inc["report"]) if approved else None,
-            "checked_at": inc["checked_at"] if approved else None, "sources": sources if approved else [],
+            "checked_at": inc["checked_at"] if approved else None,
+            "sources": [s for s in sources if s["supports"]] if approved else [],
+            "mentions": [s for s in sources if not s["supports"]] if approved else [],
             "leads": leads}
 
 
@@ -628,6 +656,7 @@ def add_candidates(chunk: str, items: list[dict[str, Any]], actor: str) -> list[
     out = []
     snap = snapshot(True)
     with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         for it in items:
             key = item_key(it)
             had = conn.execute("SELECT incident_id FROM chunk_items WHERE item_key = ?", (key,)).fetchone()
@@ -635,6 +664,13 @@ def add_candidates(chunk: str, items: list[dict[str, Any]], actor: str) -> list[
                 out.append({"title": it["title"], "result": "already_given", "incident_id": had["incident_id"]})
                 continue
             now = int(time.time())
+            known = _corrects(conn, it)
+            if known is not None:
+                changed = _correct(conn, known, it, actor)
+                conn.execute("INSERT INTO chunk_items (item_key, chunk, incident_id, given, created_at)"
+                             " VALUES (?,?,?,?,?)", (key, chunk, known, json.dumps(it, ensure_ascii=False), now))
+                out.append({"title": it["title"], "result": "updated", "incident_id": known, "changed": changed})
+                continue
             iid = conn.execute(
                 "INSERT INTO incidents (review, origin, title, occurred_on, place, created_at)"
                 " VALUES ('candidate', 'chunk', ?, ?, ?, ?)",
@@ -647,18 +683,81 @@ def add_candidates(chunk: str, items: list[dict[str, Any]], actor: str) -> list[
     return out
 
 
+def swapped(day: Optional[str]) -> Optional[str]:
+    """2026-12-09 for 2026-09-12: the date somebody gets by mixing up day and month."""
+    if not day or len(day) != 10 or not valid_date(day):
+        return None
+    y, m, d = day.split("-")
+    return f"{y}-{d}-{m}" if m != d and int(d) <= 12 else None
+
+
+# Pages that stand for exactly one incident. Most links do not: a register's
+# list page or a yearly summary covers many.
+_OWN_PAGE = re.compile(r"^berliner-register\.de/(?:[a-z]{2}/)?vorfall/[^/]+$")
+
+
+def _corrects(conn: sqlite3.Connection, it: dict[str, Any]) -> Optional[int]:
+    """
+    The incident this item is a corrected version of, or None. Only when that is
+    certain: the item says so, both name the same single-incident page, or title
+    and place are the same and the dates differ by a day/month mix-up or because
+    one was missing. Anything less sure is reported as a possible match.
+    """
+    if it.get("corrects"):
+        r = conn.execute("SELECT id, merged_into FROM incidents WHERE id = ?", (it["corrects"],)).fetchone()
+        return (r["merged_into"] or r["id"]) if r else None
+    pages = {k for k in map(url_key, it.get("links") or []) if _OWN_PAGE.match(k)}
+    title, place = (rssfeeds.normalize_title(str(it.get(k) or "")) for k in ("title", "place"))
+    day = it.get("date") if valid_date(it.get("date")) else None
+    for r in conn.execute("SELECT c.given, i.id, i.merged_into, i.occurred_on FROM chunk_items c JOIN incidents i"
+                          " ON i.id = c.incident_id ORDER BY c.created_at DESC, c.rowid DESC"):
+        g = json.loads(r["given"])
+        if pages and pages & set(map(url_key, g.get("links") or [])):
+            return r["merged_into"] or r["id"]
+        same = title == rssfeeds.normalize_title(g["title"]) and place == rssfeeds.normalize_title(g.get("place") or "")
+        was = r["occurred_on"]
+        if same and (not day or not was or day == was or day == swapped(was)):
+            return r["merged_into"] or r["id"]
+    return None
+
+
+def _correct(conn: sqlite3.Connection, iid: int, it: dict[str, Any], actor: str) -> list[str]:
+    """
+    Take over a corrected date or place. A candidate changes at once and its
+    waiting draft goes back; a live report is only queued for a follow-up,
+    because what is public changes by a volunteer's decision alone.
+    """
+    inc = conn.execute("SELECT review, occurred_on, place FROM incidents WHERE id = ?", (iid,)).fetchone()
+    new = {"occurred_on": it["date"] if valid_date(it.get("date")) else None, "place": it.get("place")}
+    new = {k: v for k, v in new.items() if v and v != inc[k]}
+    if not new:
+        return []
+    note = "Corrected: " + ", ".join(f"{k} {inc[k]} -> {v}" for k, v in new.items())
+    if inc["review"] == "candidate":
+        for k, v in new.items():
+            conn.execute(f"UPDATE incidents SET {k} = ? WHERE id = ?", (v, iid))
+    elif inc["review"] == "sources_checked":
+        conn.execute("UPDATE incidents SET checked_at = 0 WHERE id = ?", (iid,))
+    conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE incident_id = ? AND role = 'investigator'"
+                 f" AND state IN {_WAITING}", (iid,))
+    _log(conn, iid, actor, "return", note)
+    return sorted(new)
+
+
 def _matches(conn: sqlite3.Connection, snap: list[dict[str, Any]], iid: int, it: dict[str, Any]) -> list[dict[str, Any]]:
     """Incidents this could already be: near in date, and alike in place or words."""
     f = features(it["title"], it.get("summary"), None, it.get("place"))
     town = _fold((it.get("place") or "").split(",")[0]).strip()
-    ts = _ts_of(it["date"]) if valid_date(it.get("date")) else None
-    pool = [(x["id"], x["title"], x["place"], x["ts"]) for x in snap]
+    # A chunk may have day and month mixed up, so both readings are tried.
+    days = [_ts_of(d) for d in (it.get("date"), swapped(it.get("date"))) if valid_date(d)]
+    # The answer goes to an agent, so a person's own words stay out of it.
+    pool = [(x["id"], x["title"], x["place"], x["ts"]) for x in snap if not x["raw"]]
     pool += [(r["id"], r["title"], r["place"], _ts_of(r["occurred_on"]) if r["occurred_on"] else None)
              for r in conn.execute("SELECT id, title, place, occurred_on FROM incidents WHERE review = 'candidate'"
                                    " AND merged_into IS NULL AND id != ?", (iid,))]
     scored = []
     for xid, title, place, xts in pool:
-        if ts is not None and xts is not None and abs(ts - xts) > 7 * 86400:
+        if days and xts is not None and min(abs(d - xts) for d in days) > 7 * 86400:
             continue
         g = features(title or "", None, None, place)
         shared = len(set(f["w"]) & set(g["w"]))
@@ -682,13 +781,18 @@ def valid_date(s: Any) -> bool:
 
 
 CLAIM_S = 45 * 60
+FOLLOWUP_AFTER_S = 14 * 86400
+_WAITING = "('open', 'ready')"
 
 
 def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
     """
     Hand out up to `n` tasks and lease them, so parallel agents never take the
-    same one. Investigators get candidates first, then the most-covered leads;
-    checkers get open drafts, never one they wrote themselves.
+    same one. Researchers go first: they search the web for everything about one
+    incident, candidates before the most-covered leads. Investigators write up
+    what was researched;
+    checkers get open drafts, never one they wrote themselves; follow-ups get
+    the published report that was checked longest ago.
     """
     now = int(time.time())
     out: list[dict[str, Any]] = []
@@ -703,28 +807,58 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
                 " ORDER BY d.id LIMIT ?", (agent, now, n))]
             for iid, did, payload in ids:
                 out.append({"incident_id": iid, "draft_id": did, "draft": json.loads(payload)})
+        elif role == "followup":
+            for r in conn.execute(
+                    "SELECT id, title, category, occurred_on, place, report FROM incidents"
+                    " WHERE review = 'sources_checked' AND merged_into IS NULL AND claimed_until < ? AND checked_at < ?"
+                    f" AND id NOT IN (SELECT incident_id FROM incident_drafts WHERE role = 'investigator' AND state IN {_WAITING})"
+                    " ORDER BY checked_at LIMIT ?", (now, now - FOLLOWUP_AFTER_S, n)).fetchall():
+                sources = [dict(x) for x in conn.execute(
+                    "SELECT url, publisher, title, published_on, supports FROM incident_sources WHERE incident_id = ?"
+                    " ORDER BY id", (r["id"],))]
+                out.append({"incident_id": r["id"], "published": {
+                    **{k: r[k] for k in ("title", "category", "occurred_on", "place")}, **json.loads(r["report"]),
+                    "sources": sources}, "returned_because": _last_note(conn, r["id"])})
         else:
+            done = {r["incident_id"] for r in conn.execute(
+                "SELECT DISTINCT incident_id FROM incident_drafts WHERE role = 'researcher'")}
             busy = {r["id"] for r in conn.execute(
                 "SELECT id FROM incidents WHERE claimed_until >= ? OR review NOT IN ('lead', 'candidate')"
                 " OR merged_into IS NOT NULL OR id IN"
-                " (SELECT incident_id FROM incident_drafts WHERE role = 'investigator' AND state = 'open')", (now,))}
+                " (SELECT incident_id FROM incident_drafts WHERE role = 'investigator'"
+                " AND state IN ('open', 'ready', 'refused'))", (now,))}
             cands = [r["id"] for r in conn.execute(
                 "SELECT id FROM incidents WHERE review = 'candidate' ORDER BY id") if r["id"] not in busy]
-            ranked = sorted((x for x in snap.values() if x["review"] == "lead" and x["id"] not in busy
+            ranked = sorted((x for x in snap.values() if x["review"] == "lead" and x["id"] not in busy and not x["raw"]
                              and x["category"] != "far_right_mention"), key=lambda x: (-x["n_leads"], -x["ts"]))
-            for iid in (cands + [x["id"] for x in ranked])[:n]:
-                given = conn.execute("SELECT given FROM chunk_items WHERE incident_id = ?", (iid,)).fetchone()
-                returned = conn.execute(
-                    "SELECT l.detail FROM incident_log l WHERE l.incident_id = ? AND l.action = 'return'"
-                    " ORDER BY l.id DESC LIMIT 1", (iid,)).fetchone()
+            todo = [i for i in cands + [x["id"] for x in ranked] if (i in done) == (role == "investigator")]
+            for iid in todo[:n]:
+                given = conn.execute("SELECT given FROM chunk_items WHERE incident_id = ?"
+                                     " ORDER BY created_at DESC, rowid DESC", (iid,)).fetchone()
                 leads = [dict(r) for r in conn.execute(
-                    "SELECT source, title, url FROM reports WHERE incident_id = ? AND status = 'unverified'"
-                    " AND source != 'user' ORDER BY id LIMIT 12", (iid,))]
+                    # A person's report only once a reviewer has rewritten it.
+                    "SELECT source, title, url, CASE WHEN source = 'user' THEN body END AS text FROM reports"
+                    " WHERE incident_id = ? AND status = 'unverified'"
+                    " AND (source != 'user' OR rewritten_at IS NOT NULL) ORDER BY id LIMIT 12", (iid,))]
                 out.append({"incident_id": iid, "given": json.loads(given["given"]) if given else None,
-                            "leads": leads, "returned_because": returned["detail"] if returned else None})
+                            "leads": leads, "research": _research(conn, iid), "returned_because": _last_note(conn, iid)})
         conn.executemany("UPDATE incidents SET claimed_until = ?, claimed_by = ? WHERE id = ?",
                          [(now + CLAIM_S, agent, t["incident_id"]) for t in out])
     return out
+
+
+def _last_note(conn: sqlite3.Connection, incident_id: int) -> Optional[str]:
+    """Why the last draft came back, or what was corrected since."""
+    r = conn.execute("SELECT detail FROM incident_log WHERE incident_id = ? AND action IN ('return', 'comment')"
+                     " ORDER BY id DESC LIMIT 1", (incident_id,)).fetchone()
+    return r["detail"] if r else None
+
+
+def _research(conn: sqlite3.Connection, incident_id: int) -> Optional[dict[str, Any]]:
+    """The newest web research on an incident."""
+    r = conn.execute("SELECT payload FROM incident_drafts WHERE incident_id = ? AND role = 'researcher'"
+                     " ORDER BY id DESC LIMIT 1", (incident_id,)).fetchone()
+    return json.loads(r["payload"]) if r else None
 
 
 class GateError(ValueError):
@@ -739,6 +873,8 @@ def add_draft(incident_id: int, agent: str, role: str, payload: dict[str, Any],
             raise LookupError("no such incident")
         if inc["merged_into"] or inc["review"] == "rejected":
             raise GateError("incident is closed")
+        if role == "investigator" and _research(conn, incident_id) is None:
+            raise GateError("research the incident first")
         if role == "checker":
             d = conn.execute("SELECT agent FROM incident_drafts WHERE id = ? AND incident_id = ?"
                              " AND role = 'investigator'", (draft_id, incident_id)).fetchone()
@@ -756,63 +892,103 @@ def add_draft(incident_id: int, agent: str, role: str, payload: dict[str, Any],
         return did
 
 
-def open_drafts() -> list[dict[str, Any]]:
-    """What waits at the gate, with the checker's findings beside each draft."""
+def drafts(state: str) -> list[dict[str, Any]]:
+    """Drafts at the gate ('open') or with the volunteers ('ready'), each with
+    the checker's findings and what was said about earlier versions."""
     with db._conn() as conn:
         rows = [dict(r) for r in conn.execute(
-            "SELECT * FROM incident_drafts WHERE role = 'investigator' AND state = 'open' ORDER BY id")]
+            "SELECT * FROM incident_drafts WHERE role = 'investigator' AND state = ? ORDER BY id", (state,))]
         for r in rows:
             r["payload"] = json.loads(r["payload"])
             r["checks"] = [{"agent": c["agent"], "verdict": c["verdict"], **json.loads(c["payload"])}
                            for c in conn.execute("SELECT * FROM incident_drafts WHERE draft_id = ? ORDER BY id", (r["id"],))]
+            r["comments"] = [dict(c) for c in conn.execute(
+                "SELECT detail AS text, at FROM incident_log WHERE incident_id = ? AND action IN ('return', 'comment', 'pass')"
+                " AND detail != '' ORDER BY id", (r["incident_id"],))]
+            r["research"] = _research(conn, r["incident_id"])
+            r["live"] = conn.execute("SELECT review FROM incidents WHERE id = ?",
+                                     (r["incident_id"],)).fetchone()["review"] == "sources_checked"
     return rows
 
 
-def approve(incident_id: int, draft_id: int, actor: str) -> None:
-    """Publish a draft as the NVS report. The source rule is enforced here."""
+def _draft_of(conn: sqlite3.Connection, incident_id: int, draft_id: int, state: str) -> dict[str, Any]:
+    d = conn.execute("SELECT payload, state FROM incident_drafts WHERE id = ? AND incident_id = ?"
+                     " AND role = 'investigator'", (draft_id, incident_id)).fetchone()
+    inc = conn.execute("SELECT review, merged_into FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+    if d is None or inc is None:
+        raise LookupError("no such draft")
+    if d["state"] != state or inc["merged_into"] or inc["review"] == "rejected":
+        raise GateError(f"draft is {d['state']}, or its incident is closed")
+    return json.loads(d["payload"])
+
+
+def pass_gate(incident_id: int, draft_id: int, actor: str, note: str = "") -> None:
+    """The quality gate is satisfied: hand the draft to the volunteers. The
+    source rule is enforced here. Nothing becomes public."""
     with db._conn() as conn:
-        d = conn.execute("SELECT payload, state FROM incident_drafts WHERE id = ? AND incident_id = ?"
-                         " AND role = 'investigator'", (draft_id, incident_id)).fetchone()
-        inc = conn.execute("SELECT review, merged_into FROM incidents WHERE id = ?", (incident_id,)).fetchone()
-        if d is None or inc is None:
-            raise LookupError("no such draft")
-        if d["state"] != "open" or inc["merged_into"]:
-            raise GateError("draft or incident is closed")
+        conn.execute("BEGIN IMMEDIATE")
+        p = _draft_of(conn, incident_id, draft_id, "open")
         check = conn.execute("SELECT verdict FROM incident_drafts WHERE draft_id = ? ORDER BY id DESC LIMIT 1",
                              (draft_id,)).fetchone()
         if check is None or check["verdict"] != "supported":
             raise GateError("needs a separate check that supports it")
-        p = json.loads(d["payload"])
-        sources = p["sources"]
-        hosts = {url_key(s["url"]).split("/")[0] for s in sources}
+        hosts = {url_key(s["url"]).split("/")[0] for s in p["sources"]}
         need = 2 if p.get("serious") else 1
         if len(hosts) < need:
             raise GateError(f"needs {need} source(s) from different publishers, has {len(hosts)}")
-        now = int(time.time())
+        # An older draft of the same incident must not be approvable after this one.
+        conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE incident_id = ? AND state = 'ready'",
+                     (incident_id,))
+        conn.execute("UPDATE incident_drafts SET state = 'ready' WHERE id = ?", (draft_id,))
+        _log(conn, incident_id, actor, "pass", note)
+
+
+def approve(incident_id: int, draft_id: int, actor: str) -> None:
+    """A volunteer publishes a draft as the NVS report."""
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        p = _draft_of(conn, incident_id, draft_id, "ready")
         conn.execute(
             "UPDATE incidents SET review = 'sources_checked', title = ?, category = ?, occurred_on = ?, place = ?,"
             " lat = ?, lon = ?, report = ?, checked_at = ?, claimed_until = 0 WHERE id = ?",
             (p["title"], p["category"], p["occurred_on"], p["place"], p.get("lat"), p.get("lon"),
              json.dumps({k: p.get(k) for k in ("summary", "targeted", "outcome", "unknowns", "serious",
                                               "private_place", "town_only")},
-                        ensure_ascii=False), now, incident_id))
+                        ensure_ascii=False), int(time.time()), incident_id))
         conn.execute("DELETE FROM incident_sources WHERE incident_id = ?", (incident_id,))
         conn.executemany(
             "INSERT OR IGNORE INTO incident_sources (incident_id, url, url_key, publisher, title, published_on, supports)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             [(incident_id, s["url"], url_key(s["url"]), s.get("publisher"), s.get("title"), s.get("published_on"),
-              s.get("supports")) for s in sources])
+              s.get("supports")) for s in p["sources"]])
+        # Every other page the research found about it is listed too, as a mention.
+        found = (_research(conn, incident_id) or {}).get("findings", [])
+        conn.executemany(
+            "INSERT OR IGNORE INTO incident_sources (incident_id, url, url_key, publisher, title, published_on)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [(incident_id, f["url"], url_key(f["url"]), f.get("publisher"), f.get("title"), f.get("published_on"))
+             for f in found if f["same_incident"]])
         conn.execute("UPDATE incident_drafts SET state = 'approved' WHERE id = ?", (draft_id,))
         _log(conn, incident_id, actor, "approve", str(draft_id))
 
 
-def send_back(incident_id: int, draft_id: int, actor: str, note: str) -> None:
+def refuse(incident_id: int, draft_id: int, actor: str, note: str = "") -> None:
+    """A volunteer says no. The draft is never published and the agents do not
+    take the incident again. What was public before stays as it was."""
     with db._conn() as conn:
-        cur = conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE id = ? AND incident_id = ?"
-                           " AND state = 'open'", (draft_id, incident_id))
-        if not cur.rowcount:
-            raise LookupError("no such open draft")
-        _log(conn, incident_id, actor, "return", note)
+        conn.execute("BEGIN IMMEDIATE")
+        _draft_of(conn, incident_id, draft_id, "ready")
+        conn.execute("UPDATE incident_drafts SET state = 'refused' WHERE id = ?", (draft_id,))
+        _log(conn, incident_id, actor, "refuse", note)
+
+
+def send_back(incident_id: int, draft_id: int, actor: str, note: str, state: str = "open") -> None:
+    """Back to the agents with a comment, from the gate or from a volunteer."""
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _draft_of(conn, incident_id, draft_id, state)
+        conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE id = ?", (draft_id,))
+        _log(conn, incident_id, actor, "return" if state == "open" else "comment", note)
 
 
 def reject(incident_id: int, actor: str, note: str = "") -> None:
@@ -822,12 +998,13 @@ def reject(incident_id: int, actor: str, note: str = "") -> None:
         if row is None:
             raise LookupError("no such incident")
         conn.execute("UPDATE incidents SET review = 'rejected' WHERE id = ?", (incident_id,))
-        conn.execute("UPDATE incident_drafts SET state = 'rejected' WHERE incident_id = ? AND state = 'open'", (incident_id,))
+        conn.execute("UPDATE incident_drafts SET state = 'rejected' WHERE incident_id = ?"
+                     f" AND state IN {_WAITING}", (incident_id,))
         _log(conn, incident_id, actor, "reject", json.dumps({"was": row["review"], "note": note}))
 
 
 def restore(incident_id: int, actor: str) -> None:
-    """Undo a reject or a merge."""
+    """Undo a reject, a refusal or a merge."""
     with db._conn() as conn:
         row = conn.execute("SELECT review, merged_into, report, origin FROM incidents WHERE id = ?", (incident_id,)).fetchone()
         if row is None:
@@ -836,6 +1013,8 @@ def restore(incident_id: int, actor: str) -> None:
         if review == "rejected":
             review = "sources_checked" if row["report"] else "candidate" if row["origin"] == "chunk" else "lead"
         conn.execute("UPDATE incidents SET merged_into = NULL, review = ? WHERE id = ?", (review, incident_id))
+        conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE incident_id = ? AND state = 'refused'",
+                     (incident_id,))
         _log(conn, incident_id, actor, "restore", str(row["merged_into"] or ""))
 
 

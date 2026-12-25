@@ -194,7 +194,7 @@ def test_verifier_can_verify_but_not_delete_or_manage_users():
         "title": "Verifier target", "reason": "verifier-target report for role test",
         "lat": 52.5, "lon": 13.4}).json()
 
-    r = verifier.patch(f"/api/admin/reports/{rep['id']}", json={"status": "verified"})
+    r = verifier.post(f"/api/admin/reports/{rep['id']}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
     assert r.status_code == 200
 
     assert verifier.delete(f"/api/admin/reports/{rep['id']}").status_code == 403
@@ -487,7 +487,8 @@ def test_user_cannot_edit_report_after_verification():
     admin = TestClient(app_module.app)
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
-    admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{rid}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
 
     resp = client.patch(f"/api/reports/{rid}", json={"edit_token": token, "reason": "too late now"})
     assert resp.status_code == 409
@@ -525,7 +526,8 @@ def test_self_edit_and_admin_edit_both_logged_to_history():
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
     admin.patch(f"/api/admin/reports/{rid}/fields", json={"reason": "admin-corrected reason"})
-    admin.patch(f"/api/admin/reports/{rid}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{rid}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
 
     hist = admin.get(f"/api/admin/reports/{rid}/history").json()["history"]
     fields_changed = [h["field"] for h in hist]
@@ -733,7 +735,8 @@ def test_new_category_reports_work_end_to_end():
     admin = TestClient(app_module.app)
     admin.post("/api/auth/login", json={
         "email": "admin@dxmap-tests.example-org.dev", "password": "adminpass123"})
-    admin.patch(f"/api/admin/reports/{body['id']}", json={"status": "verified"})
+    r = admin.post(f"/api/admin/reports/{body['id']}/rewrite", json={"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True, "status": "verified"})
+    assert r.status_code == 200
     
     # Now it appears in public feed
     listed = [r for r in client.get("/api/reports?all=true").json()["reports"] if r["id"] == body["id"]]

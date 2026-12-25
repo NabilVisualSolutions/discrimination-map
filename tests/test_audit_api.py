@@ -441,10 +441,11 @@ def test_report_edit_rejects_unknown_or_oddly_separated_categories():
 
 EXACT = (52.52, 13.405)
 VOL = "vol_" + "a" * 32
+REWRITE = {"title": "Rewritten", "reason": "Rewritten without names", "no_personal_data": True}
 
 
 def _review(rid, **body):
-    return new_client().post(f"/api/service/review/{rid}", json={"moderator": VOL, **body},
+    return new_client().post(f"/api/service/review/{rid}", json={"moderator": VOL, "rewrite": REWRITE, **body},
                              headers={"X-Service-Token": "test-service-token"})
 
 

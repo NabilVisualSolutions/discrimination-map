@@ -140,7 +140,7 @@
   <div class="wrap">
     <h2 class="sh" id="t-nextH">What happens to your report</h2>
     <p class="sub" id="t-nextP1">Confirmed volunteers review incoming reports and mark each one verified, declined, or not relevant. Only verified incidents show on the public map.</p>
-    <p class="sub" id="t-nextP2">For the public, the exact spot is blurred by about 500 m so a single report can't pin down an address. Sensitive categories — sexual violence, harassment — are blurred much wider (~5 km) and always held for review first.</p>
+    <p class="sub" id="t-nextP2">A report stays private until a person has reviewed it and rewritten it without names or personal data. After that the map shows the exact spot, unless you chose “Blur the place” in the form. Then the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. For those two, blurring is on from the start. If someone could be identified by the place, turn it on.</p>
     <p class="sub" id="t-nextP3">Every change to a report is logged: what changed, when, and by whom.</p>
   </div>
 </section>
@@ -161,7 +161,7 @@
 <section style="padding-top:0">
   <div class="wrap">
     <h2 class="sh" id="t-safeH">Your safety and privacy</h2>
-    <p class="sub" id="t-safeP1">Reporting is anonymous. We don't ask for your name, we don't require an account, and the public never sees an exact location.</p>
+    <p class="sub" id="t-safeP1">Reporting is anonymous. We don't ask for your name and we don't require an account. You decide in the form whether the map shows the exact spot or a blurred one.</p>
     <p class="sub" id="t-safeP2">If reporting from a shared or monitored device, open a private window and close it afterwards. In an emergency, contact the police or a local counselling service first — this map is a record, not a response service.</p>
   </div>
 </section>
@@ -188,7 +188,7 @@
   <div class="wrap" style="margin-top:8px"><a href="/privacy">Privacy / Datenschutz</a> · <a href="/terms">Terms</a> · <a href="/privacy#impressum">Impressum</a></div>
 </footer>
 
-<script src="/static/i18n.js?v=20261020a"></script>
+<script src="/static/i18n.js?v=20261225a"></script>
 <script>
 const I = window.DXMAP_I18N_RUNTIME;
 
@@ -212,7 +212,7 @@ const GUIDE = {
     rep4p:"After you submit, this device can edit the report for one hour (an “Edit my report” button appears). After that it locks, and because reports are anonymous there is no account we can use to reopen it for you.",
     nextH:"What happens to your report",
     nextP1:"Confirmed volunteers review incoming reports and mark each one verified, declined, or not relevant. Only verified incidents show on the public map.",
-    nextP2:"For the public, the exact spot is blurred by about 500 m so a single report can't pin down an address. Sensitive categories — sexual violence, harassment — are blurred much wider (~5 km) and always held for review first.",
+    nextP2:"A report stays private until a person has reviewed it and rewritten it without names or personal data. After that the map shows the exact spot, unless you chose “Blur the place” in the form. Then the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. For those two, blurring is on from the start. If someone could be identified by the place, turn it on.",
     nextP3:"Every change to a report is logged: what changed, when, and by whom.",
     readH:"Reading the map",
     read1:"Coloured dots are incidents, one colour per category. Open a dot for the full file: what happened, why it was flagged, the possibly-applicable law, and the source.",
@@ -221,7 +221,7 @@ const GUIDE = {
     read4:"The timeline under the map filters everything by when incidents happened — drag it to look at a period. The ⚑ filter chooses which categories to show.",
     read5:"The Table tab is the whole dataset as a sortable spreadsheet you can export as CSV. The Law tab lists the statutes incidents are breaking, with a count for each — tap one to filter the map to those incidents.",
     safeH:"Your safety and privacy",
-    safeP1:"Reporting is anonymous. We don't ask for your name, we don't require an account, and the public never sees an exact location.",
+    safeP1:"Reporting is anonymous. We don't ask for your name and we don't require an account. You decide in the form whether the map shows the exact spot or a blurred one.",
     safeP2:"If reporting from a shared or monitored device, open a private window and close it afterwards. In an emergency, contact the police or a local counselling service first — this map is a record, not a response service.",
     volH:"Help keep it going",
     volP1:"The map runs on volunteers. You choose how you want to help when you apply: reviewing incoming incidents, translation, outreach and partner organisations, research and documentation, development, or legal support.",
@@ -251,7 +251,7 @@ const GUIDE = {
     rep4p:"Nach dem Absenden kann dieses Gerät die Meldung eine Stunde lang bearbeiten (es erscheint der Button „Meine Meldung bearbeiten“). Danach wird sie gesperrt, und da Meldungen anonym sind, gibt es kein Konto, über das wir sie dir wieder öffnen könnten.",
     nextH:"Was mit deiner Meldung passiert",
     nextP1:"Bestätigte Freiwillige prüfen eingehende Meldungen und markieren jede als bestätigt, abgelehnt oder nicht relevant. Nur bestätigte Vorfälle erscheinen auf der öffentlichen Karte.",
-    nextP2:"Für die Öffentlichkeit wird der genaue Ort um etwa 500 m unscharf gemacht, damit eine einzelne Meldung keine Adresse verrät. Sensible Kategorien — sexualisierte Gewalt, Belästigung — werden deutlich weiter (~5 km) verfremdet und immer zuerst geprüft.",
+    nextP2:"Eine Meldung bleibt privat, bis eine Person sie geprüft und ohne Namen und persönliche Daten umgeschrieben hat. Danach zeigt die Karte den genauen Ort, außer du hast im Formular „Ort unscharf machen“ gewählt. Dann wird der Ort um etwa 500 m verschoben, bei sexualisierter Gewalt und Belästigung um etwa 5 km. Bei diesen beiden ist die Unschärfe von Anfang an eingeschaltet. Wenn jemand über den Ort erkennbar wäre, schalte sie ein.",
     nextP3:"Jede Änderung an einer Meldung wird protokolliert: was, wann und von wem.",
     readH:"Die Karte lesen",
     read1:"Farbige Punkte sind Vorfälle, eine Farbe pro Kategorie. Öffne einen Punkt für die vollständige Akte: was passiert ist, warum er erfasst wurde, der möglicherweise einschlägige Paragraf und die Quelle.",
@@ -260,7 +260,7 @@ const GUIDE = {
     read4:"Die Zeitleiste unter der Karte filtert alles nach dem Zeitpunkt der Vorfälle — zieh sie, um einen Zeitraum anzusehen. Der ⚑-Filter wählt die angezeigten Kategorien.",
     read5:"Der Tab „Tabelle“ ist der gesamte Datensatz als sortierbare Tabelle, die du als CSV exportieren kannst. Der Tab „Recht“ listet die Paragrafen, gegen die Vorfälle verstoßen, mit Anzahl — tippe einen an, um die Karte darauf zu filtern.",
     safeH:"Deine Sicherheit und Privatsphäre",
-    safeP1:"Das Melden ist anonym. Wir fragen nicht nach deinem Namen, verlangen kein Konto, und die Öffentlichkeit sieht nie einen genauen Ort.",
+    safeP1:"Das Melden ist anonym. Wir fragen nicht nach deinem Namen und verlangen kein Konto. Du entscheidest im Formular, ob die Karte den genauen oder einen unscharfen Ort zeigt.",
     safeP2:"Wenn du von einem geteilten oder überwachten Gerät meldest, öffne ein privates Fenster und schließe es danach. Im Notfall zuerst die Polizei oder eine Beratungsstelle kontaktieren — diese Karte ist ein Verzeichnis, kein Notdienst.",
     volH:"Hilf mit, es am Laufen zu halten",
     volP1:"Die Karte lebt von Freiwilligen. Du wählst bei der Bewerbung, wie du helfen möchtest: eingehende Vorfälle prüfen, Übersetzung, Öffentlichkeit und Partnerorganisationen, Recherche und Dokumentation, Entwicklung oder rechtliche Unterstützung.",
@@ -290,7 +290,7 @@ const GUIDE = {
     rep4p:"Après l'envoi, cet appareil peut modifier le signalement pendant une heure (un bouton « Modifier mon signalement » apparaît). Ensuite il est verrouillé, et comme les signalements sont anonymes, aucun compte ne permet de le rouvrir pour vous.",
     nextH:"Ce que devient votre signalement",
     nextP1:"Des bénévoles confirmés examinent les signalements entrants et marquent chacun vérifié, refusé, ou non pertinent. Seuls les incidents vérifiés apparaissent sur la carte publique.",
-    nextP2:"Pour le public, le point exact est flouté d'environ 500 m pour qu'un signalement ne révèle pas une adresse. Les catégories sensibles — violences sexuelles, harcèlement — sont floutées beaucoup plus largement (~5 km) et toujours vérifiées d'abord.",
+    nextP2:"Un signalement reste privé jusqu'à ce qu'une personne l'ait vérifié et réécrit sans noms ni données personnelles. Ensuite, la carte montre le lieu exact, sauf si vous avez choisi « Flouter le lieu » dans le formulaire. Le lieu est alors décalé d'environ 500 m, et d'environ 5 km pour les violences sexuelles et le harcèlement. Pour ces deux catégories, le flou est activé dès le départ. Si quelqu'un peut être identifié par le lieu, activez-le.",
     nextP3:"Chaque modification d'un signalement est enregistrée : quoi, quand, et par qui.",
     readH:"Lire la carte",
     read1:"Les points colorés sont des incidents, une couleur par catégorie. Ouvrez un point pour le dossier complet : ce qui s'est passé, pourquoi il a été retenu, la loi éventuellement applicable, et la source.",
@@ -299,7 +299,7 @@ const GUIDE = {
     read4:"La chronologie sous la carte filtre tout selon la date des incidents — faites-la glisser pour observer une période. Le filtre ⚑ choisit les catégories affichées.",
     read5:"L'onglet Tableau est l'ensemble des données sous forme de tableau triable, exportable en CSV. L'onglet Droit liste les articles enfreints par les incidents, avec un décompte — appuyez sur l'un pour filtrer la carte.",
     safeH:"Votre sécurité et votre vie privée",
-    safeP1:"Le signalement est anonyme. Nous ne demandons pas votre nom, n'exigeons pas de compte, et le public ne voit jamais un lieu exact.",
+    safeP1:"Le signalement est anonyme. Nous ne demandons pas votre nom et n'exigeons pas de compte. Vous décidez dans le formulaire si la carte montre le lieu exact ou un lieu flouté.",
     safeP2:"Si vous signalez depuis un appareil partagé ou surveillé, ouvrez une fenêtre privée et fermez-la ensuite. En urgence, contactez d'abord la police ou un service d'écoute — cette carte est un registre, pas un service d'intervention.",
     volH:"Aidez à le faire vivre",
     volP1:"La carte repose sur des bénévoles. Vous choisissez comment aider en postulant : examen des incidents entrants, traduction, communication et organisations partenaires, recherche et documentation, développement, ou soutien juridique.",
@@ -329,7 +329,7 @@ const GUIDE = {
     rep4p:"بعد الإرسال يمكن لهذا الجهاز تعديل البلاغ لمدة ساعة (يظهر زر «تعديل بلاغي»). بعدها يُقفَل، ولأن البلاغات مجهولة فلا يوجد حساب نستطيع من خلاله إعادة فتحه لك.",
     nextH:"ماذا يحدث لبلاغك",
     nextP1:"يراجع متطوعون معتمدون البلاغات الواردة ويضعون كلاً منها كمؤكَّد أو مرفوض أو غير ذي صلة. لا تظهر على الخريطة العامة سوى الحوادث المؤكَّدة.",
-    nextP2:"بالنسبة للجمهور يُموّه الموقع الدقيق بنحو 500 متر كي لا يكشف بلاغ واحد عنوانًا. الفئات الحساسة — العنف الجنسي، التحرش — تُموّه على نطاق أوسع بكثير (~5 كم) وتُحجز للمراجعة أولًا دائمًا.",
+    nextP2:"يبقى البلاغ خاصًا حتى يراجعه شخص ويعيد صياغته دون أسماء أو بيانات شخصية. بعد ذلك تُظهر الخريطة الموقع الدقيق، ما لم تختر «تمويه الموقع» في النموذج. عندها يُزاح الموقع بنحو 500 متر، وبنحو 5 كم للعنف الجنسي والتحرش. في هاتين الفئتين يكون التمويه مفعّلًا من البداية. إذا كان يمكن التعرّف على أحد من خلال المكان، ففعّله.",
     nextP3:"يُسجّل كل تغيير على البلاغ: ما الذي تغيّر، ومتى، ومن قام به.",
     readH:"قراءة الخريطة",
     read1:"النقاط الملونة حوادث، لون لكل فئة. افتح نقطة لعرض الملف الكامل: ما حدث، وسبب رصده، والقانون الذي قد ينطبق، والمصدر.",
@@ -338,7 +338,7 @@ const GUIDE = {
     read4:"الخط الزمني أسفل الخريطة يُصفّي كل شيء حسب وقت وقوع الحوادث — اسحبه لمعاينة فترة. مُرشّح ⚑ يختار الفئات المعروضة.",
     read5:"تبويب «جدول» هو مجموعة البيانات كاملةً كجدول قابل للفرز والتصدير إلى CSV. تبويب «القانون» يسرد المواد التي تخالفها الحوادث مع عدد لكل منها — اضغط واحدة لتصفية الخريطة عليها.",
     safeH:"سلامتك وخصوصيتك",
-    safeP1:"الإبلاغ مجهول. لا نطلب اسمك، ولا نشترط حسابًا، ولا يرى الجمهور موقعًا دقيقًا أبدًا.",
+    safeP1:"الإبلاغ مجهول الهوية. لا نسأل عن اسمك ولا نطلب حسابًا. أنت تقرر في النموذج هل تُظهر الخريطة الموقع الدقيق أم موقعًا مموَّهًا.",
     safeP2:"إن كنت تُبلغ من جهاز مشترك أو مراقَب، افتح نافذة خاصة وأغلقها بعد ذلك. في الطوارئ تواصل أولًا مع الشرطة أو جهة دعم محلية — هذه الخريطة سجلّ لا جهة استجابة.",
     volH:"ساعد في استمراره",
     volP1:"تقوم الخريطة على المتطوعين. تختار عند التقديم كيف تريد المساعدة: مراجعة الحوادث الواردة، الترجمة، التواصل والمنظمات الشريكة، البحث والتوثيق، التطوير، أو الدعم القانوني.",
