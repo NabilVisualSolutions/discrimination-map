@@ -414,6 +414,11 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
     def gate_drafts(_: str = Depends(require_gate)):
         return {"drafts": incidents.drafts("open")}
 
+    @r.get("/api/gate/leads")
+    def gate_leads(after: int = 0, n: int = Query(default=500, ge=1, le=1000), _: str = Depends(require_gate)):
+        """What the research page lists unchecked, to find repeats of one event."""
+        return {"items": incidents.listed_leads(after, n)}
+
     @r.post("/api/gate/sorting", status_code=201)
     def gate_sort(body: SortBody, who: str = Depends(require_gate)):
         """Correct an agent's judgement."""

@@ -922,16 +922,35 @@ def sort_leads(verdicts: dict[int, str], actor: str, overwrite: bool = False) ->
     """Store judgements. An agent's first one stays; the gate may overwrite it."""
     now, n = int(time.time()), 0
     with db._conn() as conn:
+        # A lease is left to run out, not dropped here: a batch picked from a list
+        # built a moment ago would otherwise hand the same posts out again.
         for iid, verdict in verdicts.items():
             n += conn.execute(
                 "INSERT INTO incident_sorting (incident_id, verdict, actor, at)"
                 " SELECT id, ?, ?, ? FROM incidents WHERE id = ? ON CONFLICT(incident_id) DO "
                 + ("UPDATE SET verdict = excluded.verdict, actor = excluded.actor, at = excluded.at"
                    if overwrite else "NOTHING"), (verdict, actor, now, iid)).rowcount
-    with _cache_lock:
-        for iid in verdicts:
-            _handed.pop(iid, None)
     return n
+
+
+def listed_leads(after: int = 0, n: int = 500) -> list[dict[str, Any]]:
+    """Unchecked incidents the research page lists, each with its first post, in
+    id order. The gate reads these to find entries that are the same event."""
+    pick = sorted((x for x in snapshot(False) if x["review"] == "lead" and not x["user_filed"]
+                   and x["id"] > after and is_real(x)), key=lambda x: x["id"])[:n]
+    with db._conn() as conn:
+        merged = {r["id"]: r["merged_into"] for r in conn.execute(
+            "SELECT id, merged_into FROM incidents WHERE merged_into IS NOT NULL")}
+        posts: dict[int, sqlite3.Row] = {}
+        wanted = {x["id"] for x in pick}
+        for r in conn.execute("SELECT incident_id, title, substr(body, 1, 300) AS text, url FROM reports"
+                              f" WHERE incident_id IS NOT NULL AND source != 'user' AND {_PUBLIC} ORDER BY id"):
+            root = _root(r["incident_id"], merged)
+            if root in wanted:
+                posts.setdefault(root, r)
+    return [{"incident_id": x["id"], "date": x["date"], "place": x["place"], "category": x["category"],
+             "links": x["n_leads"], **{k: posts[x["id"]][k] for k in ("title", "text", "url")}}
+            for x in pick if x["id"] in posts]
 
 
 def _last_note(conn: sqlite3.Connection, incident_id: int) -> Optional[str]:
