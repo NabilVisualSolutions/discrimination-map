@@ -232,8 +232,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         # Read before the data it labels: a change in between only costs a refetch.
         if cached(request, response, f"m{incidents.revision()}-{int(reviewer)}{int(context)}"):
             return Response(status_code=304, headers=dict(response.headers))
-        items = incidents.query(incidents.snapshot(reviewer), context=context)
-        placed = [x for x in items if x["lat"] is not None]
+        placed = incidents.query(incidents.snapshot(reviewer), context=context, placed="yes")
         checked = [x for x in placed if x["review"] != "lead"]
         leads = [x for x in placed if x["review"] == "lead"][:max(0, MAP_LIMIT - len(checked))]
         shown = sorted(checked + leads, key=lambda x: (x["ts"], x["id"]), reverse=True)
@@ -242,7 +241,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         for p in pins:
             if len(p["title"]) > 160:       # whole posts as titles were most of the download
                 p["title"] = p["title"][:157].rstrip() + "…"
-        return {"total": len(items), "incidents": pins}
+        return {"total": len(placed), "incidents": pins}
 
     @r.get("/api/incidents")
     def incident_list(request: Request, f: dict = Depends(filters),
@@ -270,7 +269,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
     def incident_csv(request: Request, f: dict = Depends(filters)):
         security.enforce(request, "incidents-csv", [(6, 60), (40, 3600)])
         cols = ["id", "date", "date_basis", "title", "category", "place", "country", "review", "n_leads",
-                "n_sources", "has_report", "lat", "lon"]
+                "n_sources", "has_report", "lat", "lon", "unread"]
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(cols + ["url"])

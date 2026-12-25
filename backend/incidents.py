@@ -431,11 +431,13 @@ def _day(ts: int) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
 
 
-# Which reports the public incident pages read. A collected lead without a known
-# place counts too (owner decision 2026-12-25): it is on the research page, not
-# on the map. What a person filed needs a place or a reviewer first.
-_PUBLIC = ("((status = 'unverified' AND (located = 1 OR source != 'user'))"
-           " OR (status = 'verified' AND human_verified = 1))")
+# Reports whose text the public incident pages show.
+_READABLE = "((status = 'unverified' AND located = 1) OR (status = 'verified' AND human_verified = 1))"
+# A collected lead without a known place counts on the research page too (owner
+# decision 2026-12-25), but nobody has read it and many name private people. An
+# incident made only of these is `unread`: its text, place name and links stay
+# here. What a person filed needs a place or a reviewer first.
+_PUBLIC = f"({_READABLE} OR (status = 'unverified' AND source != 'user'))"
 
 
 def snapshot(reviewer: bool) -> list[dict[str, Any]]:
@@ -468,7 +470,15 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
             checked = inc["review"] == "sources_checked"
             if not group and not checked:
                 continue                    # private candidate, or every lead was taken down
-            out.append(_compose(inc, group, n_src.get(inc["id"], 0)))
+            unread = False
+            if not reviewer:
+                readable = [g for g in group if g["located"] or g["status"] == "verified"]
+                unread = not readable and not checked
+                group = group if unread else readable
+            x = _compose(inc, group, n_src.get(inc["id"], 0))
+            if unread:      # blank here, so that search, CSV and agents cannot reach it either
+                x.update(title="", place=None, law=None, report_id=None, lat=None, lon=None)
+            out.append({**x, "unread": unread})
     out.sort(key=lambda x: (x["ts"], x["id"]), reverse=True)
     with _cache_lock:
         _cache[reviewer] = (rev, out)
@@ -618,10 +628,11 @@ def public_file(incident_id: int, reviewer: bool = False) -> Optional[dict[str, 
     item = next((x for x in snapshot(reviewer) if x["id"] == root), None)
     if item is None:
         return None
+    if item["unread"]:
+        return {**item, "nvs_report": None, "checked_at": None, "sources": [], "mentions": [], "leads": []}
     members = [root] + [i for i in merged if _root(i, merged) == root]
     marks = ",".join("?" for _ in members)
-    where = ("status NOT IN ('dismissed', 'irrelevant')" if reviewer else
-             _PUBLIC)
+    where = "status NOT IN ('dismissed', 'irrelevant')" if reviewer else _READABLE
     with db._conn() as conn:
         inc = conn.execute("SELECT report, checked_at, review FROM incidents WHERE id = ?", (root,)).fetchone()
         leads = [dict(r) for r in conn.execute(
@@ -842,7 +853,7 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
             cands = [r["id"] for r in conn.execute(
                 "SELECT id FROM incidents WHERE review = 'candidate' ORDER BY id") if r["id"] not in busy]
             ranked = sorted((x for x in snap.values() if x["review"] == "lead" and x["id"] not in busy and not x["raw"]
-                             and x["category"] != "far_right_mention"), key=lambda x: (-x["n_leads"], -x["ts"]))
+                             and not x["unread"] and x["category"] != "far_right_mention"), key=lambda x: (-x["n_leads"], -x["ts"]))
             todo = [i for i in cands + [x["id"] for x in ranked] if (i in done) == (role == "investigator")]
             for iid in todo[:n]:
                 given = conn.execute("SELECT given FROM chunk_items WHERE incident_id = ?"

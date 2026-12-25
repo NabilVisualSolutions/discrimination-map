@@ -113,8 +113,9 @@ export function IncidentFile({ id, pin, categories, actions, full }: {
       <div className="d-meta">
         #{String(x.id).padStart(4, "0")} · {t(DATE_LABEL[x.date_basis])} {showDate(x.date, i18n.language)}
         {x.place && x.place !== "user-reported" ? ` · ${x.place}` : x.lat == null ? ` · ${t("l.noPlace")}` : ""}
+        {f?.unread && ` · ${Object.keys(f.lead_sources).map((k) => sourceName(k, t)).join(", ")}`}
       </div>
-      <H className="d-title">{x.title}</H>
+      <H className="d-title">{x.unread ? t("l.unread") : x.title}</H>
       <div className="d-tags">
         {cats.map((c) => (
           <span key={c} className="tag" style={{ background: `${colour(c)}33`, color: lift(colour(c)) }}>
@@ -133,7 +134,7 @@ export function IncidentFile({ id, pin, categories, actions, full }: {
           <ReportBody r={f.nvs_report} sources={f.sources} />
         </section>
       ) : (
-        f && <p className="nvs-none">{t(main?.source === "user" ? "inc.noReportPerson" : "inc.noReport")}</p>
+        f && <p className="nvs-none">{t(x.unread ? "inc.unread" : main?.source === "user" ? "inc.noReportPerson" : "inc.noReport")}</p>
       )}
 
       {main && !f?.nvs_report && (
