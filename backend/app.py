@@ -25,6 +25,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 import agent
 import auth
+import basemap
 import db
 import google_login
 import incident_routes
@@ -81,6 +82,7 @@ _DOCS = ENV == "dev"
 app = FastAPI(title="Discrimination Map", version="1.0", lifespan=lifespan,
               docs_url="/docs" if _DOCS else None, redoc_url="/redoc" if _DOCS else None,
               openapi_url="/openapi.json" if _DOCS else None)
+app.include_router(basemap.router)  # same-origin map background (no visitor data to OpenFreeMap)
 app.include_router(tiles.router)  # same-origin satellite tiles (no visitor data to NASA)
 
 if ALLOW_ORIGINS:

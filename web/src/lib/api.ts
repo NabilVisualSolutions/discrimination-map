@@ -242,6 +242,9 @@ export const api = {
       body: JSON.stringify({ ...text, status, no_personal_data: true }),
     }),
 
+  /** Offers of help that are not a reviewer account: translating, code, partners. */
+  apply: (body: { name: string; email: string; interest: "translator" | "coder" | "organization" | "other"; message: string; hp_contact: string; turnstile_token: string }) =>
+    req<{ id: number; status: string }>("/api/apply", { method: "POST", body: JSON.stringify(body) }),
   // P1: server-side geocode proxy (replaces browser -> nominatim)
   geocode: (q: string) =>
     req<{ results: { lat: number; lon: number; label: string }[] }>(

@@ -1,0 +1,52 @@
+/* Shared look of the plain pages (guide, privacy, terms, awareness, admin):
+   the same colours and font as the map. Loaded after each page's own styles,
+   so these values win. The font is served from this server. */
+@font-face{font-family:"Clear Sans";font-weight:400;font-display:swap;src:url(/static/fonts/clear-sans-400.woff2) format("woff2")}
+@font-face{font-family:"Clear Sans";font-weight:500;font-display:swap;src:url(/static/fonts/clear-sans-500.woff2) format("woff2")}
+@font-face{font-family:"Clear Sans";font-weight:700;font-display:swap;src:url(/static/fonts/clear-sans-700.woff2) format("woff2")}
+
+:root{
+  color-scheme:light;
+  --bg:#eff4f9; --panel:#ffffff; --panel-2:#e2eaf4;
+  --line:#c3d0e0; --line-soft:#d5deea;
+  --ink:#14213a; --muted:#46566f; --faint:#51617a;
+  --accent:#0a5f7a; --on-accent:#ffffff; --danger:#a50d26; --ok:#0b6b45; --warn:#8a5300;
+  --disp:"Clear Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --body:var(--disp); --mono:var(--disp);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0c1422; --panel:#152138; --panel-2:#20304f;
+  --line:#33466b; --line-soft:#2a3a5a;
+  --ink:#f1f4f9; --muted:#b4c0d4; --faint:#9fadc4;
+  --accent:#8fd8ea; --on-accent:#0c1422; --danger:#ff8a93; --ok:#5fe0a4; --warn:#e8b64c;
+}
+body{font-family:var(--disp);font-size:16px}
+/* the language bar sits in its own wrapper above the console */
+:root .wrap:has(> .langbar){padding-bottom:0}
+:root .wrap:has(> .langbar) ~ #app .wrap{padding-top:8px}
+:root nav{background:var(--panel);backdrop-filter:none}
+:root .eyebrow,:root th,:root .invite label,:root #gate label{text-transform:none;letter-spacing:0;font-size:14px}
+input,select,textarea,button{font-family:var(--disp)}
+
+/* ---------- admin ---------- */
+:root #gate button,:root .toolbar button.primary,:root .invite button{background:var(--accent);color:var(--on-accent)}
+:root .rowbtn,:root .toolbar select,:root .toolbar button,:root .langbar button,:root #gate input,:root .invite input,:root .invite select{min-height:44px;font-size:15px}
+:root td,:root .meta,:root .sub,:root .toolbar .count{font-size:14px}
+:root .badge{font-size:13px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.tabs button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink);font-size:15px;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+[data-tab][hidden]{display:none !important}
+
+/* phones: a table row becomes a card */
+@media (max-width:700px){
+  :root .wrap{padding-inline:12px}
+  :root #app .section{padding:12px}
+  #app table,#app tbody,#app tr,#app td{display:block;width:auto}
+  #app thead{display:none}
+  #app tr{padding:8px 0;border-bottom:2px solid var(--line)}
+  #app td{border:0;padding:4px 10px}
+}
+
+nav .back{white-space:nowrap}

@@ -22,6 +22,8 @@ export interface Pin {
   n_leads: number
   n_sources: number
   has_report: boolean
+  /** One person's report, read by a volunteer, with no other source. */
+  account?: boolean
   town_centre: boolean
   fuzzed?: boolean
 }

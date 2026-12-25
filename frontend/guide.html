@@ -70,6 +70,8 @@
   footer{border-top:1px solid var(--line-soft);padding:32px 0;color:var(--faint);
     font-size:13px;font-family:var(--disp)}
 </style>
+<link rel="stylesheet" href="/static/site.css?v=20261225c" />
+<script src="/static/theme.js?v=20261225c"></script>
 </head>
 <body>
 
@@ -113,19 +115,19 @@
     <div class="step">
       <div class="num">1</div>
       <h3 id="t-rep1h">Open the report form</h3>
-      <p id="t-rep1p">On the map, tap the + Report an incident button. Or drop the pin exactly where it happened: right-click anywhere on the map on a computer, or press and hold a spot on a phone.</p>
+      <p id="t-rep1p">On the map, tap “Report something”. Or drop the pin exactly where it happened: right-click the map on a computer, or press and hold a spot on a phone.</p>
     </div>
 
     <div class="step">
       <div class="num">2</div>
-      <h3 id="t-rep2h">Describe it and place it</h3>
-      <p id="t-rep2p">Pick one or more categories, write what happened in plain words, and set the location — search for a place, use your current position, or keep the pin you dropped.</p>
+      <h3 id="t-rep2h">What happened</h3>
+      <p id="t-rep2p">Step one: pick what happened, and give a title and a short description. You can also say who it was aimed at.</p>
     </div>
 
     <div class="step">
       <div class="num">3</div>
-      <h3 id="t-rep3h">Set when it happened</h3>
-      <p id="t-rep3p">The form has a date and time field. It does not have to be today — you can report something from weeks, months or years ago. The map's timeline uses this date.</p>
+      <h3 id="t-rep3h">Where and when</h3>
+      <p id="t-rep3p">Step two: set the place and the date, and choose what the public map may show: the exact spot or only the area. The date does not have to be today.</p>
     </div>
 
     <div class="step">
@@ -139,8 +141,8 @@
 <section style="padding-top:0">
   <div class="wrap">
     <h2 class="sh" id="t-nextH">What happens to your report</h2>
-    <p class="sub" id="t-nextP1">Confirmed volunteers review incoming reports and mark each one verified, declined, or not relevant. Only verified incidents show on the public map.</p>
-    <p class="sub" id="t-nextP2">A report stays private until a person has reviewed it and rewritten it without names or personal data. After that the map shows the exact spot, unless you chose “Blur the place” in the form. Then the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. For those two, blurring is on from the start. If someone could be identified by the place, turn it on.</p>
+    <p class="sub" id="t-nextP1">A person reads every report before it appears on the map. Entries found automatically in public sources can appear earlier, drawn with a dashed mark and labelled “Not checked yet”.</p>
+    <p class="sub" id="t-nextP2">A report stays private until a person has reviewed it and rewritten it without names or personal data. The form asks whether the map may show the exact spot or only the area, and nothing is chosen for you. With the area, the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. If someone could be identified by the place, choose the area.</p>
     <p class="sub" id="t-nextP3">Every change to a report is logged: what changed, when, and by whom.</p>
   </div>
 </section>
@@ -149,11 +151,11 @@
   <div class="wrap">
     <h2 class="sh" id="t-readH">Reading the map</h2>
     <div class="step">
-      <p id="t-read1">Coloured dots are incidents, one colour per category. Open a dot for the full file: what happened, why it was flagged, the possibly-applicable law, and the source.</p>
-      <p id="t-read2">Thin lines join incidents of the same category into one connected network, so clusters and patterns stand out at a glance. A dot that blinks between colours belongs to several categories at once.</p>
-      <p id="t-read3">Gold stars are solidarity events — counter-protests and vigils against the far right. A positive public record, not a harm report.</p>
-      <p id="t-read4">The timeline under the map filters everything by when incidents happened — drag it to look at a period. The ⚑ filter chooses which categories to show.</p>
-      <p id="t-read5">The Table tab is the whole dataset as a sortable spreadsheet you can export as CSV. The Law tab lists the statutes incidents are breaking, with a count for each — tap one to filter the map to those incidents.</p>
+      <p id="t-read1">Each mark is an entry. Colour and symbol say what happened: attack on a person, threat or insult, damage or arson, symbol or hate speech, march or gathering, or other. Tap a mark to read the entry and open its source.</p>
+      <p id="t-read2">The fill says how sure we are. A filled mark was checked by a person. An outline is one person's account. A dashed mark is not checked yet. A ring with a number stands for several entries close together; tap it to zoom in.</p>
+      <p id="t-read3">Use Filter to choose what happened, who it was aimed at and the time period. “Only checked incidents” hides everything else.</p>
+      <p id="t-read4">“List” shows the same entries as text, newest first. There you can also see them as a table and download a CSV file.</p>
+      <p id="t-read5">“Learn” explains symbols, codes and the law. “Research” shows incidents that volunteers have approved after research, with all their sources.</p>
     </div>
   </div>
 </section>
@@ -169,11 +171,11 @@
 <section style="padding-top:0">
   <div class="wrap">
     <h2 class="sh" id="t-volH">Help keep it going</h2>
-    <p class="sub" id="t-volP1">The map runs on volunteers. You choose how you want to help when you apply: reviewing incoming incidents, translation, outreach and partner organisations, research and documentation, development, or legal support.</p>
+    <p class="sub" id="t-volP1">The map runs on volunteers. Open “Help out” on the map to see the ways: checking reports, translating, writing code, working with us as an organisation, or something else.</p>
     <p class="sub" id="t-volP2">Apply with a nabilvs.com account (any sign-in works, including Google). An admin confirms your role, and each confirmed role gives you a badge.</p>
     <div class="quickbox">
       <h2 id="t-volBoxH">Ready to help?</h2>
-      <p id="t-volBoxP">Approved incident reviewers get a review queue right on their Pantheon dashboard — no separate login. Everything else is coordinated from there too.</p>
+      <p id="t-volBoxP">Sign up as a reviewer under “Help out”, or apply with your nabilvs.com account. An admin confirms reviewers before they see anything.</p>
       <a class="btn" href="https://nabilvs.com/projects/discrimination-map#get-involved" id="t-volBtn">Apply to volunteer →</a>
     </div>
   </div>
@@ -188,7 +190,7 @@
   <div class="wrap" style="margin-top:8px"><a href="/privacy">Privacy / Datenschutz</a> · <a href="/terms">Terms</a> · <a href="/privacy#impressum">Impressum</a></div>
 </footer>
 
-<script src="/static/i18n.js?v=20261225b"></script>
+<script src="/static/i18n.js?v=20261225c"></script>
 <script>
 const I = window.DXMAP_I18N_RUNTIME;
 
@@ -203,31 +205,31 @@ const GUIDE = {
     aboutP2:"It is documentation, not accusation. Every entry is treated as alleged until reviewed. No names of private individuals. If you are in immediate danger, call your local emergency number first — in the EU, 112.",
     repH:"Report something yourself", repSub:"Anonymous. No account. Takes a minute.",
     rep1h:"Open the report form",
-    rep1p:"On the map, tap the + Report an incident button. Or drop the pin exactly where it happened: right-click anywhere on the map on a computer, or press and hold a spot on a phone.",
-    rep2h:"Describe it and place it",
-    rep2p:"Pick one or more categories, write what happened in plain words, and set the location — search for a place, use your current position, or keep the pin you dropped.",
-    rep3h:"Set when it happened",
-    rep3p:"The form has a date and time field. It does not have to be today — you can report something from weeks, months or years ago. The map's timeline uses this date.",
+    rep1p:"On the map, tap “Report something”. Or drop the pin exactly where it happened: right-click the map on a computer, or press and hold a spot on a phone.",
+    rep2h:"What happened",
+    rep2p:"Step one: pick what happened, and give a title and a short description. You can also say who it was aimed at.",
+    rep3h:"Where and when",
+    rep3p:"Step two: set the place and the date, and choose what the public map may show: the exact spot or only the area. The date does not have to be today.",
     rep4h:"Send it — and fix it later if you need to",
     rep4p:"After you submit, this device can edit the report for one hour (an “Edit my report” button appears). After that it locks, and because reports are anonymous there is no account we can use to reopen it for you.",
     nextH:"What happens to your report",
-    nextP1:"Confirmed volunteers review incoming reports and mark each one verified, declined, or not relevant. Only verified incidents show on the public map.",
-    nextP2:"A report stays private until a person has reviewed it and rewritten it without names or personal data. After that the map shows the exact spot, unless you chose “Blur the place” in the form. Then the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. For those two, blurring is on from the start. If someone could be identified by the place, turn it on.",
+    nextP1:"A person reads every report before it appears on the map. Entries found automatically in public sources can appear earlier, drawn with a dashed mark and labelled “Not checked yet”.",
+    nextP2:"A report stays private until a person has reviewed it and rewritten it without names or personal data. The form asks whether the map may show the exact spot or only the area, and nothing is chosen for you. With the area, the spot is moved by about 500 m, and by about 5 km for sexual violence and harassment. If someone could be identified by the place, choose the area.",
     nextP3:"Every change to a report is logged: what changed, when, and by whom.",
     readH:"Reading the map",
-    read1:"Coloured dots are incidents, one colour per category. Open a dot for the full file: what happened, why it was flagged, the possibly-applicable law, and the source.",
-    read2:"Thin lines join incidents of the same category into one connected network, so clusters and patterns stand out at a glance. A dot that blinks between colours belongs to several categories at once.",
-    read3:"Gold stars are solidarity events — counter-protests and vigils against the far right. A positive public record, not a harm report.",
-    read4:"The timeline under the map filters everything by when incidents happened — drag it to look at a period. The ⚑ filter chooses which categories to show.",
-    read5:"The Table tab is the whole dataset as a sortable spreadsheet you can export as CSV. The Law tab lists the statutes incidents are breaking, with a count for each — tap one to filter the map to those incidents.",
+    read1:"Each mark is an entry. Colour and symbol say what happened: attack on a person, threat or insult, damage or arson, symbol or hate speech, march or gathering, or other. Tap a mark to read the entry and open its source.",
+    read2:"The fill says how sure we are. A filled mark was checked by a person. An outline is one person's account. A dashed mark is not checked yet. A ring with a number stands for several entries close together; tap it to zoom in.",
+    read3:"Use Filter to choose what happened, who it was aimed at and the time period. “Only checked incidents” hides everything else.",
+    read4:"“List” shows the same entries as text, newest first. There you can also see them as a table and download a CSV file.",
+    read5:"“Learn” explains symbols, codes and the law. “Research” shows incidents that volunteers have approved after research, with all their sources.",
     safeH:"Your safety and privacy",
     safeP1:"Reporting is anonymous. We don't ask for your name and we don't require an account. You decide in the form whether the map shows the exact spot or a blurred one.",
     safeP2:"If reporting from a shared or monitored device, open a private window and close it afterwards. In an emergency, contact the police or a local counselling service first — this map is a record, not a response service.",
     volH:"Help keep it going",
-    volP1:"The map runs on volunteers. You choose how you want to help when you apply: reviewing incoming incidents, translation, outreach and partner organisations, research and documentation, development, or legal support.",
+    volP1:"The map runs on volunteers. Open “Help out” on the map to see the ways: checking reports, translating, writing code, working with us as an organisation, or something else.",
     volP2:"Apply with a nabilvs.com account (any sign-in works, including Google). An admin confirms your role, and each confirmed role gives you a badge.",
     volBoxH:"Ready to help?",
-    volBoxP:"Approved incident reviewers get a review queue right on their Pantheon dashboard — no separate login. Everything else is coordinated from there too.",
+    volBoxP:"Sign up as a reviewer under “Help out”, or apply with your nabilvs.com account. An admin confirms reviewers before they see anything.",
     volBtn:"Apply to volunteer →",
     footer:"This is a living record. If something on the map is wrong, open it and use the report tools, or write to us when you apply.",
     privacyLink:"Privacy Policy", termsLink:"Terms of Use",
@@ -242,31 +244,31 @@ const GUIDE = {
     aboutP2:"Es ist Dokumentation, nicht Anklage. Jeder Eintrag gilt als angeblich, bis er geprüft ist. Keine Namen von Privatpersonen. Bei unmittelbarer Gefahr zuerst den Notruf wählen — in der EU 112.",
     repH:"Selbst etwas melden", repSub:"Anonym. Ohne Konto. Dauert eine Minute.",
     rep1h:"Meldeformular öffnen",
-    rep1p:"Tippe auf der Karte auf die Schaltfläche „+ Vorfall melden“. Oder setze die Markierung genau dort, wo es passiert ist: am Computer irgendwo auf der Karte rechtsklicken, auf dem Handy einen Punkt gedrückt halten.",
-    rep2h:"Beschreiben und verorten",
-    rep2p:"Wähle eine oder mehrere Kategorien, schildere sachlich, was passiert ist, und lege den Ort fest — Ort suchen, aktuelle Position nutzen oder die gesetzte Markierung behalten.",
-    rep3h:"Zeitpunkt angeben",
-    rep3p:"Das Formular hat ein Datum-/Uhrzeit-Feld. Es muss nicht heute sein — du kannst auch Vorfälle von vor Wochen, Monaten oder Jahren melden. Die Zeitleiste der Karte nutzt dieses Datum.",
+    rep1p:"Tippe auf der Karte auf „Etwas melden“. Oder setze die Markierung genau dort, wo es passiert ist: am Computer auf der Karte rechtsklicken, auf dem Handy einen Punkt gedrückt halten.",
+    rep2h:"Was passiert ist",
+    rep2p:"Schritt eins: Wähle, was passiert ist, und gib einen Titel und eine kurze Beschreibung an. Du kannst auch angeben, gegen wen es gerichtet war.",
+    rep3h:"Wo und wann",
+    rep3p:"Schritt zwei: Lege Ort und Datum fest und wähle, was die öffentliche Karte zeigen darf: den genauen Ort oder nur die Gegend. Das Datum muss nicht heute sein.",
     rep4h:"Absenden — und bei Bedarf später korrigieren",
     rep4p:"Nach dem Absenden kann dieses Gerät die Meldung eine Stunde lang bearbeiten (es erscheint der Button „Meine Meldung bearbeiten“). Danach wird sie gesperrt, und da Meldungen anonym sind, gibt es kein Konto, über das wir sie dir wieder öffnen könnten.",
     nextH:"Was mit deiner Meldung passiert",
-    nextP1:"Bestätigte Freiwillige prüfen eingehende Meldungen und markieren jede als bestätigt, abgelehnt oder nicht relevant. Nur bestätigte Vorfälle erscheinen auf der öffentlichen Karte.",
-    nextP2:"Eine Meldung bleibt privat, bis eine Person sie geprüft und ohne Namen und persönliche Daten umgeschrieben hat. Danach zeigt die Karte den genauen Ort, außer du hast im Formular „Ort unscharf machen“ gewählt. Dann wird der Ort um etwa 500 m verschoben, bei sexualisierter Gewalt und Belästigung um etwa 5 km. Bei diesen beiden ist die Unschärfe von Anfang an eingeschaltet. Wenn jemand über den Ort erkennbar wäre, schalte sie ein.",
+    nextP1:"Eine Person liest jede Meldung, bevor sie auf der Karte erscheint. Automatisch in öffentlichen Quellen gefundene Einträge können früher erscheinen, mit gestricheltem Zeichen und dem Hinweis „Noch nicht geprüft“.",
+    nextP2:"Eine Meldung bleibt privat, bis eine Person sie geprüft und ohne Namen und persönliche Daten umgeschrieben hat. Das Formular fragt, ob die Karte den genauen Ort oder nur die Gegend zeigen darf; nichts ist vorausgewählt. Bei „nur die Gegend“ wird der Ort um etwa 500 m verschoben, bei sexualisierter Gewalt und Belästigung um etwa 5 km. Wenn jemand über den Ort erkennbar wäre, wähle die Gegend.",
     nextP3:"Jede Änderung an einer Meldung wird protokolliert: was, wann und von wem.",
     readH:"Die Karte lesen",
-    read1:"Farbige Punkte sind Vorfälle, eine Farbe pro Kategorie. Öffne einen Punkt für die vollständige Akte: was passiert ist, warum er erfasst wurde, der möglicherweise einschlägige Paragraf und die Quelle.",
-    read2:"Dünne Linien verbinden Vorfälle derselben Kategorie zu einem zusammenhängenden Netz, sodass Häufungen und Muster sofort auffallen. Ein Punkt, der zwischen Farben blinkt, gehört zu mehreren Kategorien gleichzeitig.",
-    read3:"Goldene Sterne sind Solidaritätsveranstaltungen — Gegenproteste und Mahnwachen gegen rechts. Ein positives öffentliches Verzeichnis, keine Schadensmeldung.",
-    read4:"Die Zeitleiste unter der Karte filtert alles nach dem Zeitpunkt der Vorfälle — zieh sie, um einen Zeitraum anzusehen. Der ⚑-Filter wählt die angezeigten Kategorien.",
-    read5:"Der Tab „Tabelle“ ist der gesamte Datensatz als sortierbare Tabelle, die du als CSV exportieren kannst. Der Tab „Recht“ listet die Paragrafen, gegen die Vorfälle verstoßen, mit Anzahl — tippe einen an, um die Karte darauf zu filtern.",
+    read1:"Jedes Zeichen ist ein Eintrag. Farbe und Symbol sagen, was passiert ist: Angriff auf einen Menschen, Drohung oder Beleidigung, Sachbeschädigung oder Brand, Symbol oder Hassrede, Aufmarsch oder Versammlung, oder Sonstiges. Tippe auf ein Zeichen, um den Eintrag zu lesen und die Quelle zu öffnen.",
+    read2:"Die Füllung sagt, wie sicher wir sind. Ein gefülltes Zeichen wurde von einer Person geprüft. Ein Umriss ist die Schilderung einer Person. Ein gestricheltes Zeichen ist noch nicht geprüft. Ein Ring mit einer Zahl steht für mehrere Einträge in der Nähe; tippe darauf, um näher heranzugehen.",
+    read3:"Mit „Filtern“ wählst du, was passiert ist, gegen wen es gerichtet war und den Zeitraum. „Nur geprüfte Vorfälle“ blendet alles andere aus.",
+    read4:"„Liste“ zeigt dieselben Einträge als Text, die neuesten zuerst. Dort kannst du sie auch als Tabelle ansehen und als CSV-Datei herunterladen.",
+    read5:"„Wissen“ erklärt Symbole, Codes und das Recht. „Auswertung“ zeigt Vorfälle, die Freiwillige nach einer Recherche freigegeben haben, mit allen Quellen.",
     safeH:"Deine Sicherheit und Privatsphäre",
     safeP1:"Das Melden ist anonym. Wir fragen nicht nach deinem Namen und verlangen kein Konto. Du entscheidest im Formular, ob die Karte den genauen oder einen unscharfen Ort zeigt.",
     safeP2:"Wenn du von einem geteilten oder überwachten Gerät meldest, öffne ein privates Fenster und schließe es danach. Im Notfall zuerst die Polizei oder eine Beratungsstelle kontaktieren — diese Karte ist ein Verzeichnis, kein Notdienst.",
     volH:"Hilf mit, es am Laufen zu halten",
-    volP1:"Die Karte lebt von Freiwilligen. Du wählst bei der Bewerbung, wie du helfen möchtest: eingehende Vorfälle prüfen, Übersetzung, Öffentlichkeit und Partnerorganisationen, Recherche und Dokumentation, Entwicklung oder rechtliche Unterstützung.",
+    volP1:"Die Karte lebt von Freiwilligen. Öffne auf der Karte „Mithelfen“, um die Wege zu sehen: Meldungen prüfen, übersetzen, programmieren, als Organisation mitarbeiten oder etwas anderes.",
     volP2:"Bewirb dich mit einem nabilvs.com-Konto (jede Anmeldung funktioniert, auch Google). Ein Admin bestätigt deine Rolle, und jede bestätigte Rolle bringt dir ein Abzeichen.",
     volBoxH:"Bereit zu helfen?",
-    volBoxP:"Bestätigte Vorfall-Prüfer:innen bekommen die Prüf-Warteschlange direkt im Pantheon-Dashboard — kein separater Login. Alles andere wird von dort koordiniert.",
+    volBoxP:"Registriere dich unter „Mithelfen“ als Prüfer:in oder bewirb dich mit deinem nabilvs.com-Konto. Ein Admin bestätigt Prüfer:innen, bevor sie etwas sehen.",
     volBtn:"Als Freiwillige:r bewerben →",
     footer:"Das ist ein lebendiges Verzeichnis. Wenn etwas auf der Karte falsch ist, öffne es und nutze die Meldewerkzeuge, oder schreib uns bei der Bewerbung.",
     privacyLink:"Datenschutzerklärung", termsLink:"Nutzungsbedingungen",
@@ -281,31 +283,31 @@ const GUIDE = {
     aboutP2:"C'est de la documentation, pas une accusation. Chaque entrée est considérée comme alléguée jusqu'à vérification. Aucun nom de personne privée. En cas de danger immédiat, appelez d'abord votre numéro d'urgence — dans l'UE, le 112.",
     repH:"Signaler quelque chose vous-même", repSub:"Anonyme. Sans compte. Une minute suffit.",
     rep1h:"Ouvrir le formulaire",
-    rep1p:"Sur la carte, appuyez sur le bouton « + Signaler un incident ». Ou placez le repère exactement où c'est arrivé : clic droit n'importe où sur la carte sur ordinateur, ou appui long sur un point sur téléphone.",
-    rep2h:"Décrire et situer",
-    rep2p:"Choisissez une ou plusieurs catégories, décrivez les faits simplement, et fixez le lieu — cherchez un endroit, utilisez votre position, ou gardez le repère posé.",
-    rep3h:"Indiquer la date",
-    rep3p:"Le formulaire a un champ date et heure. Ce n'est pas forcément aujourd'hui — vous pouvez signaler un fait d'il y a des semaines, des mois ou des années. La chronologie de la carte utilise cette date.",
+    rep1p:"Sur la carte, appuyez sur « Signaler un fait ». Ou placez le repère exactement où c'est arrivé : clic droit sur la carte sur ordinateur, ou appui long sur un point sur téléphone.",
+    rep2h:"Ce qui s'est passé",
+    rep2p:"Première étape : choisissez ce qui s'est passé, puis donnez un titre et une courte description. Vous pouvez aussi indiquer qui était visé.",
+    rep3h:"Où et quand",
+    rep3p:"Deuxième étape : indiquez le lieu et la date, et choisissez ce que la carte publique peut montrer : le lieu exact ou seulement le secteur. La date n'est pas forcément aujourd'hui.",
     rep4h:"Envoyer — et corriger plus tard si besoin",
     rep4p:"Après l'envoi, cet appareil peut modifier le signalement pendant une heure (un bouton « Modifier mon signalement » apparaît). Ensuite il est verrouillé, et comme les signalements sont anonymes, aucun compte ne permet de le rouvrir pour vous.",
     nextH:"Ce que devient votre signalement",
-    nextP1:"Des bénévoles confirmés examinent les signalements entrants et marquent chacun vérifié, refusé, ou non pertinent. Seuls les incidents vérifiés apparaissent sur la carte publique.",
-    nextP2:"Un signalement reste privé jusqu'à ce qu'une personne l'ait vérifié et réécrit sans noms ni données personnelles. Ensuite, la carte montre le lieu exact, sauf si vous avez choisi « Flouter le lieu » dans le formulaire. Le lieu est alors décalé d'environ 500 m, et d'environ 5 km pour les violences sexuelles et le harcèlement. Pour ces deux catégories, le flou est activé dès le départ. Si quelqu'un peut être identifié par le lieu, activez-le.",
+    nextP1:"Une personne lit chaque signalement avant qu'il n'apparaisse sur la carte. Les entrées trouvées automatiquement dans des sources publiques peuvent apparaître plus tôt, avec un repère en pointillés et la mention « Pas encore vérifié ».",
+    nextP2:"Un signalement reste privé jusqu'à ce qu'une personne l'ait vérifié et réécrit sans noms ni données personnelles. Le formulaire demande si la carte peut montrer le lieu exact ou seulement le secteur ; rien n'est présélectionné. Avec le secteur, le lieu est décalé d'environ 500 m, et d'environ 5 km pour les violences sexuelles et le harcèlement. Si quelqu'un peut être identifié par le lieu, choisissez le secteur.",
     nextP3:"Chaque modification d'un signalement est enregistrée : quoi, quand, et par qui.",
     readH:"Lire la carte",
-    read1:"Les points colorés sont des incidents, une couleur par catégorie. Ouvrez un point pour le dossier complet : ce qui s'est passé, pourquoi il a été retenu, la loi éventuellement applicable, et la source.",
-    read2:"Des lignes fines relient les incidents d'une même catégorie en un réseau connecté, pour faire ressortir les regroupements d'un coup d'œil. Un point qui clignote entre couleurs relève de plusieurs catégories à la fois.",
-    read3:"Les étoiles dorées sont des événements de solidarité — contre-manifestations et veillées contre l'extrême droite. Un registre public positif, pas un signalement de préjudice.",
-    read4:"La chronologie sous la carte filtre tout selon la date des incidents — faites-la glisser pour observer une période. Le filtre ⚑ choisit les catégories affichées.",
-    read5:"L'onglet Tableau est l'ensemble des données sous forme de tableau triable, exportable en CSV. L'onglet Droit liste les articles enfreints par les incidents, avec un décompte — appuyez sur l'un pour filtrer la carte.",
+    read1:"Chaque repère est une entrée. La couleur et le symbole disent ce qui s'est passé : agression contre une personne, menace ou insulte, dégradation ou incendie, symbole ou discours de haine, marche ou rassemblement, ou autre. Touchez un repère pour lire l'entrée et ouvrir sa source.",
+    read2:"Le remplissage indique notre degré de certitude. Un repère plein a été vérifié par une personne. Un contour correspond au récit d'une seule personne. Un repère en pointillés n'est pas encore vérifié. Un anneau avec un chiffre réunit plusieurs entrées proches ; touchez-le pour zoomer.",
+    read3:"Avec « Filtrer », choisissez ce qui s'est passé, qui était visé et la période. « Seulement les faits vérifiés » masque tout le reste.",
+    read4:"« Liste » montre les mêmes entrées sous forme de texte, les plus récentes d'abord. Vous pouvez aussi les voir en tableau et télécharger un fichier CSV.",
+    read5:"« Comprendre » explique les symboles, les codes et le droit. « Analyses » montre les faits approuvés par des bénévoles après enquête, avec toutes leurs sources.",
     safeH:"Votre sécurité et votre vie privée",
     safeP1:"Le signalement est anonyme. Nous ne demandons pas votre nom et n'exigeons pas de compte. Vous décidez dans le formulaire si la carte montre le lieu exact ou un lieu flouté.",
     safeP2:"Si vous signalez depuis un appareil partagé ou surveillé, ouvrez une fenêtre privée et fermez-la ensuite. En urgence, contactez d'abord la police ou un service d'écoute — cette carte est un registre, pas un service d'intervention.",
     volH:"Aidez à le faire vivre",
-    volP1:"La carte repose sur des bénévoles. Vous choisissez comment aider en postulant : examen des incidents entrants, traduction, communication et organisations partenaires, recherche et documentation, développement, ou soutien juridique.",
+    volP1:"La carte repose sur des bénévoles. Ouvrez « Aider » sur la carte pour voir les possibilités : vérifier des signalements, traduire, coder, collaborer en tant qu'organisation, ou autre chose.",
     volP2:"Postulez avec un compte nabilvs.com (toute connexion fonctionne, y compris Google). Un administrateur confirme votre rôle, et chaque rôle confirmé vous donne un badge.",
     volBoxH:"Prêt à aider ?",
-    volBoxP:"Les relecteurs d'incidents approuvés ont une file de vérification directement sur leur tableau de bord Pantheon — pas de connexion séparée. Tout le reste s'y coordonne aussi.",
+    volBoxP:"Inscrivez-vous comme relecteur sous « Aider », ou postulez avec votre compte nabilvs.com. Un administrateur confirme les relecteurs avant qu'ils voient quoi que ce soit.",
     volBtn:"Devenir bénévole →",
     footer:"C'est un registre vivant. Si quelque chose sur la carte est faux, ouvrez-le et utilisez les outils de signalement, ou écrivez-nous en postulant.",
     privacyLink:"Politique de confidentialité", termsLink:"Conditions d'utilisation",
@@ -320,31 +322,31 @@ const GUIDE = {
     aboutP2:"هذا توثيق لا اتهام. كل مُدخَل يُعامَل كمزعوم حتى تتم مراجعته. لا أسماء لأفراد. عند وجود خطر مباشر اتصل أولًا برقم الطوارئ المحلي — في الاتحاد الأوروبي 112.",
     repH:"أبلِغ بنفسك", repSub:"مجهول. بدون حساب. يستغرق دقيقة.",
     rep1h:"افتح نموذج البلاغ",
-    rep1p:"على الخريطة اضغط زر «+ الإبلاغ عن حادثة». أو ثبّت العلامة في المكان الذي حدث فيه تمامًا: انقر بالزر الأيمن في أي مكان على الخريطة على الحاسوب، أو اضغط مطوّلًا على نقطة على الهاتف.",
-    rep2h:"صِف الحادثة وحدّد مكانها",
-    rep2p:"اختر فئة واحدة أو أكثر، واكتب ما حدث بكلمات واضحة، وحدّد الموقع — ابحث عن مكان، أو استخدم موقعك الحالي، أو أبقِ العلامة التي وضعتها.",
-    rep3h:"حدّد وقت الحدوث",
-    rep3p:"يحتوي النموذج على حقل للتاريخ والوقت. ليس بالضرورة اليوم — يمكنك الإبلاغ عن شيء قبل أسابيع أو أشهر أو سنوات. يستخدم الخط الزمني للخريطة هذا التاريخ.",
+    rep1p:"على الخريطة اضغط «أبلغ عن واقعة». أو ثبّت العلامة في المكان الذي حدث فيه تمامًا: انقر بالزر الأيمن على الخريطة على الحاسوب، أو اضغط مطوّلًا على نقطة على الهاتف.",
+    rep2h:"ما الذي حدث",
+    rep2p:"الخطوة الأولى: اختر ما حدث، واكتب عنوانًا ووصفًا قصيرًا. يمكنك أيضًا ذكر من كان المستهدف.",
+    rep3h:"أين ومتى",
+    rep3p:"الخطوة الثانية: حدّد المكان والتاريخ، واختر ما يجوز للخريطة العامة إظهاره: الموقع الدقيق أم المنطقة فقط. ليس بالضرورة أن يكون التاريخ اليوم.",
     rep4h:"أرسله — وصحّحه لاحقًا إن احتجت",
     rep4p:"بعد الإرسال يمكن لهذا الجهاز تعديل البلاغ لمدة ساعة (يظهر زر «تعديل بلاغي»). بعدها يُقفَل، ولأن البلاغات مجهولة فلا يوجد حساب نستطيع من خلاله إعادة فتحه لك.",
     nextH:"ماذا يحدث لبلاغك",
-    nextP1:"يراجع متطوعون معتمدون البلاغات الواردة ويضعون كلاً منها كمؤكَّد أو مرفوض أو غير ذي صلة. لا تظهر على الخريطة العامة سوى الحوادث المؤكَّدة.",
-    nextP2:"يبقى البلاغ خاصًا حتى يراجعه شخص ويعيد صياغته دون أسماء أو بيانات شخصية. بعد ذلك تُظهر الخريطة الموقع الدقيق، ما لم تختر «تمويه الموقع» في النموذج. عندها يُزاح الموقع بنحو 500 متر، وبنحو 5 كم للعنف الجنسي والتحرش. في هاتين الفئتين يكون التمويه مفعّلًا من البداية. إذا كان يمكن التعرّف على أحد من خلال المكان، ففعّله.",
+    nextP1:"يقرأ شخص كل بلاغ قبل أن يظهر على الخريطة. أما ما يُعثر عليه آليًا في المصادر العامة فقد يظهر قبل ذلك، بعلامة متقطعة وعبارة «لم يُتحقَّق منه بعد».",
+    nextP2:"يبقى البلاغ خاصًا حتى يراجعه شخص ويعيد صياغته دون أسماء أو بيانات شخصية. يسألك النموذج هل يجوز للخريطة إظهار الموقع الدقيق أم المنطقة فقط، ولا يوجد اختيار مسبق. عند اختيار المنطقة يُزاح الموقع بنحو 500 متر، وبنحو 5 كم للعنف الجنسي والتحرش. إذا كان يمكن التعرّف على أحد من خلال المكان، فاختر المنطقة.",
     nextP3:"يُسجّل كل تغيير على البلاغ: ما الذي تغيّر، ومتى، ومن قام به.",
     readH:"قراءة الخريطة",
-    read1:"النقاط الملونة حوادث، لون لكل فئة. افتح نقطة لعرض الملف الكامل: ما حدث، وسبب رصده، والقانون الذي قد ينطبق، والمصدر.",
-    read2:"خطوط رفيعة تربط حوادث الفئة نفسها في شبكة واحدة متصلة، لتبرز التجمعات والأنماط بلمحة. النقطة التي تومض بين الألوان تنتمي إلى عدة فئات معًا.",
-    read3:"النجوم الذهبية فعاليات تضامن — مظاهرات مضادة ووقفات ضد اليمين المتطرف. سجلّ عام إيجابي، لا بلاغ ضرر.",
-    read4:"الخط الزمني أسفل الخريطة يُصفّي كل شيء حسب وقت وقوع الحوادث — اسحبه لمعاينة فترة. مُرشّح ⚑ يختار الفئات المعروضة.",
-    read5:"تبويب «جدول» هو مجموعة البيانات كاملةً كجدول قابل للفرز والتصدير إلى CSV. تبويب «القانون» يسرد المواد التي تخالفها الحوادث مع عدد لكل منها — اضغط واحدة لتصفية الخريطة عليها.",
+    read1:"كل علامة هي إدخال. اللون والرمز يبيّنان ما حدث: اعتداء على شخص، أو تهديد أو إهانة، أو تخريب أو حرق، أو رمز أو خطاب كراهية، أو مسيرة أو تجمّع، أو غير ذلك. اضغط على علامة لقراءة الإدخال وفتح مصدره.",
+    read2:"التعبئة تبيّن مدى تأكدنا. العلامة الممتلئة فحصها شخص. والمفرّغة رواية شخص واحد. والمتقطعة لم تُفحص بعد. الحلقة التي تحمل رقمًا تمثل عدة إدخالات متقاربة؛ اضغط عليها للتقريب.",
+    read3:"استخدم «تصفية» لاختيار ما حدث ومن كان المستهدف والفترة الزمنية. خيار «الوقائع المتحقَّق منها فقط» يخفي كل ما عداها.",
+    read4:"تعرض «القائمة» الإدخالات نفسها نصًا، الأحدث أولًا. ويمكنك هناك عرضها جدولًا وتنزيل ملف CSV.",
+    read5:"يشرح قسم «تعرّف» الرموز والشيفرات والقانون. ويعرض قسم «الأبحاث» الوقائع التي وافق عليها المتطوعون بعد التحقيق، مع كل مصادرها.",
     safeH:"سلامتك وخصوصيتك",
     safeP1:"الإبلاغ مجهول الهوية. لا نسأل عن اسمك ولا نطلب حسابًا. أنت تقرر في النموذج هل تُظهر الخريطة الموقع الدقيق أم موقعًا مموَّهًا.",
     safeP2:"إن كنت تُبلغ من جهاز مشترك أو مراقَب، افتح نافذة خاصة وأغلقها بعد ذلك. في الطوارئ تواصل أولًا مع الشرطة أو جهة دعم محلية — هذه الخريطة سجلّ لا جهة استجابة.",
     volH:"ساعد في استمراره",
-    volP1:"تقوم الخريطة على المتطوعين. تختار عند التقديم كيف تريد المساعدة: مراجعة الحوادث الواردة، الترجمة، التواصل والمنظمات الشريكة، البحث والتوثيق، التطوير، أو الدعم القانوني.",
+    volP1:"تقوم الخريطة على المتطوعين. افتح «ساعدنا» على الخريطة لترى الطرق: مراجعة البلاغات، أو الترجمة، أو البرمجة، أو التعاون كمنظمة، أو شيء آخر.",
     volP2:"قدّم بحساب nabilvs.com (أي تسجيل دخول يعمل، بما فيه Google). يؤكّد مشرف دورك، وكل دور مؤكَّد يمنحك شارة.",
     volBoxH:"جاهز للمساعدة؟",
-    volBoxP:"يحصل مراجعو الحوادث المعتمدون على قائمة مراجعة مباشرةً في لوحة Pantheon — دون تسجيل دخول منفصل. وكل شيء آخر يُنسّق من هناك أيضًا.",
+    volBoxP:"سجّل كمراجع ضمن «ساعدنا»، أو تقدّم بحساب nabilvs.com. يؤكد المسؤول المراجعين قبل أن يروا أي شيء.",
     volBtn:"تقديم طلب تطوع ←",
     footer:"هذا سجلّ حيّ. إن كان شيء على الخريطة خاطئًا، افتحه واستخدم أدوات البلاغ، أو راسلنا عند التقديم.",
     privacyLink:"سياسة الخصوصية", termsLink:"شروط الاستخدام",
