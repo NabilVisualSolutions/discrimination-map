@@ -28,8 +28,10 @@ if (maplibregl.getRTLTextPluginStatus() === "unavailable") {
 // domain) as a raster source. setStyle() keeps the camera, so switching views
 // never moves the viewport; the data layers are re-installed on every style.
 export type MapViewMode = "globe" | "2d" | "map" | "sat"
-const DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
-const LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron"
+// Both come through our own server (backend/basemap.py), so the map provider
+// never sees a visitor's address.
+const DARK_STYLE = `${window.location.origin}/tiles/map/styles/dark`
+const LIGHT_STYLE = `${window.location.origin}/tiles/map/styles/positron`
 const SAT_STYLE: maplibregl.StyleSpecification = {
   version: 8,
   sources: {

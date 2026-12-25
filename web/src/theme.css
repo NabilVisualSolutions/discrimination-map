@@ -1,60 +1,109 @@
-/* DX-MAP — dark intelligence-dashboard palette. Every colour in the UI
-   comes from the tokens below, so the whole look changes in this one place. */
+/* Discrimination Map palette. Every colour in the UI comes from the tokens
+   below, in a dark and a light set, so the whole look changes in this one place. */
 /* Fonts are self-hosted: imported from @fontsource in main.tsx and served
    from our own origin. No font service is contacted. */
 
 :root{
   color-scheme: dark;
   /* canvas + surfaces */
-  --paper: #070b14;          /* page canvas */
-  --paper-2: #0e1424;        /* raised surface */
-  --paper-3: #172036;        /* hover / selected surface */
-  --surface: #0b101d;        /* inputs, cards */
-  --panel: rgba(7, 11, 20, 0.94); /* floating chrome over the map */
+  --paper: #0c1422;          /* page canvas */
+  --paper-2: #152138;        /* raised surface */
+  --paper-3: #20304f;        /* hover / selected surface */
+  --surface: #152138;        /* inputs, cards */
+  --panel: rgba(12, 20, 34, 0.96); /* floating chrome over the map */
   /* text (all >= 4.5:1 on --paper and --surface) */
-  --ink: #f0eadf;
-  --ink-2: #d7d1c6;
-  --muted: #b3b7c2;
-  --faint: #9aa0af;
+  --ink: #f1f4f9;
+  --ink-2: #dbe2ee;
+  --muted: #b4c0d4;
+  --faint: #9fadc4;
   /* hairlines */
-  --line: rgba(190, 205, 235, 0.13);
-  --line-2: rgba(190, 205, 235, 0.08);
-  --hair: rgba(190, 205, 235, 0.24);
-  /* signal colours */
-  --vermillion: #e11d2d;     /* fills that carry white text */
-  --vermillion-2: #b8132a;
-  --red-text: #ff7d89;       /* red used as text or line on dark */
+  --line: #33466b;
+  --line-2: rgba(51, 70, 107, 0.55);
+  --hair: #3b5078;
+  /* signal colours. Red is only for Report and Send. */
+  --vermillion: #d91c2b;     /* fills that carry white text */
+  --vermillion-2: #b5141f;
+  --red-text: #ff8a93;       /* red used as text on dark */
   --steel: #8fd8ea;
   --cyan: #8fd8ea;
+  --accent-ink: #0c1422;     /* text on --cyan */
   --gold: #e8b64c;
   --mint: #34d399;
   --amber: #f59e0b;
   --violet: #a78bfa;
-  --ocean: #070b14;
-  /* glow + focus */
-  --glow: 0 0 10px rgba(143, 216, 234, 0.16);
+  --ocean: #0c1422;
+  /* what happened: one colour per kind (lib/kinds.ts), always with a symbol */
+  --kind-attack: #ba6a55;
+  --kind-threat: #cc2d94;
+  --kind-damage: #a99d00;
+  --kind-speech: #8062f7;
+  --kind-march: #2ea9d0;
+  --kind-other: #8b98b0;
+  --kind-ink: #0c1422;       /* symbol on a filled kind colour */
+  --glow: none;
   --focus: #8fd8ea;
-  --map-land: #0e1526;
-  --map-water: #050810;
-  --map-border: #3b5379;
-  --map-label: #8fa3c4;
+  --map-land: #1b2a46;
+  --map-water: #0c1422;
+  --map-border: #3b5078;
+  --map-label: #b4c0d4;
   --rail: 440px;
   --nav-h: 56px;
   --rail-w: 52px;      /* side icon rails */
   --ticker-h: 30px;    /* bottom ticker strip */
   --tb-h: 52px;        /* top bar */
-  --mono: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sans: "General Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display: "Sora", "General Sans", system-ui, sans-serif;
+  /* one family; Arabic falls back to the device's own font */
+  --sans: "Clear Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: var(--sans);
+  --mono: var(--sans);
   /* fluid tokens */
   --fluid-gap: clamp(12px, 2vw, 20px);
   --fluid-pad: clamp(12px, 1.8vw, 18px);
   --fluid-radius: clamp(10px, 1.2vw, 14px);
 }
 
+/* Light theme: chosen in the header, or the system's setting (lib/theme.ts). */
+:root[data-theme="light"]{
+  color-scheme: light;
+  --paper: #eff4f9;
+  --paper-2: #ffffff;
+  --paper-3: #e2eaf4;
+  --surface: #ffffff;
+  --panel: rgba(255, 255, 255, 0.97);
+  --ink: #14213a;
+  --ink-2: #253451;
+  --muted: #46566f;
+  --faint: #51617a;
+  --line: #c3d0e0;
+  --line-2: rgba(195, 208, 224, 0.6);
+  --hair: #afc0d4;
+  --vermillion: #c8102e;
+  --vermillion-2: #a50d26;
+  --red-text: #a50d26;
+  --steel: #0a5f7a;
+  --cyan: #0a5f7a;
+  --accent-ink: #ffffff;
+  --gold: #7a5600;
+  --mint: #0b6b45;
+  --amber: #8a5300;
+  --violet: #5b3fc4;
+  --ocean: #d5e1ec;
+  --kind-attack: #913a00;
+  --kind-threat: #cd258b;
+  --kind-damage: #9c9541;
+  --kind-speech: #9d5def;
+  --kind-march: #399ec8;
+  --kind-other: #6b7890;
+  --kind-ink: #ffffff;
+  --focus: #0a5f7a;
+  --map-land: #fbfcfe;
+  --map-water: #d5e1ec;
+  --map-border: #afc0d4;
+  --map-label: #46566f;
+}
+
 *{box-sizing:border-box}
 html,body,#root{height:100%;margin:0}
-html{font-size: clamp(14.5px, 1.15vw + 0.5rem, 16.5px)}
+html{font-size: 16px}
 body{
   background: var(--paper);
   color: var(--ink);
@@ -62,9 +111,6 @@ body{
   overflow:hidden;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  background-image:
-    radial-gradient(ellipse at 18% 0%, rgba(63,220,245,.07), transparent 58%),
-    radial-gradient(ellipse at 88% 100%, rgba(217,35,54,.06), transparent 52%);
 }
 ::selection{background: var(--ink); color: var(--paper)}
 :focus-visible{outline:2px solid var(--focus); outline-offset:2px}

@@ -12,8 +12,7 @@
   },
   "dependencies": {
     "@amplitude/analytics-browser": "^2.45.8",
-    "@fontsource/fragment-mono": "5.3.0",
-    "@fontsource/sora": "5.3.0",
+    "@fontsource/clear-sans": "^5.3.2",
     "@mapbox/mapbox-gl-rtl-text": "0.3.0",
     "@tanstack/react-query": "^5.62.0",
     "i18next": "^24.2.0",
