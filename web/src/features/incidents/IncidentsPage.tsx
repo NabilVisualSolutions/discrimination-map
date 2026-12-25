@@ -144,6 +144,13 @@ function FilterRow({ f, categories, onChange }: { f: Filters; categories: Record
           {countries.map(({ c, name }) => <option key={c} value={c}>{name}</option>)}
         </select>
       </label>
+      <label>{t("f.placed")}
+        <select value={f.placed} onChange={set("placed")}>
+          <option value="">{t("f.all")}</option>
+          <option value="yes">{t("f.placedYes")}</option>
+          <option value="no">{t("f.placedNo")}</option>
+        </select>
+      </label>
       <label>{t("f.review")}
         <select value={f.review} onChange={set("review")}>
           <option value="">{t("f.all")}</option>
@@ -202,6 +209,7 @@ function Data({ f, categories }: { f: Filters; categories: Record<string, Catego
         {tile(t("k.sources"), s.by_review.sources ?? 0)}
         {tile(t("k.human"), s.by_review.human ?? 0)}
         {tile(t("k.countries"), known)}
+        {tile(t("k.unplaced"), s.unplaced)}
         <a className="btn" href={`/api/incidents/export.csv?${toParams(f)}`} download>{t("ip.csv")}</a>
       </div>
       <div className="ch-grid">
@@ -284,7 +292,7 @@ function Row({ x, categories }: { x: Incident; categories: Record<string, Catego
       <span className="ip-rm">
         <b style={{ color: lift(colour) }}><CatIcon k={c} small />{categories[c]?.label ?? x.category}</b>
         <span>{t(DATE_LABEL[x.date_basis])} {showDate(x.date, i18n.language)}</span>
-        {x.place && x.place !== "user-reported" && <span>{x.place}</span>}
+        {x.place && x.place !== "user-reported" ? <span>{x.place}</span> : x.lat == null && <span>{t("l.noPlace")}</span>}
         <span>{t("l.links", { n: x.n_leads + x.n_sources })}</span>
         <ReviewBadge r={{ status: x.review === "human" ? "verified" : "unverified", human_verified: x.review === "human", incident: x }} />
         {x.has_report && <span className="ip-nvs">{t("inc.nvs")}</span>}

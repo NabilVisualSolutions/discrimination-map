@@ -112,7 +112,7 @@ export function IncidentFile({ id, pin, categories, actions, full }: {
     <>
       <div className="d-meta">
         #{String(x.id).padStart(4, "0")} · {t(DATE_LABEL[x.date_basis])} {showDate(x.date, i18n.language)}
-        {x.place && x.place !== "user-reported" ? ` · ${x.place}` : ""}
+        {x.place && x.place !== "user-reported" ? ` · ${x.place}` : x.lat == null ? ` · ${t("l.noPlace")}` : ""}
       </div>
       <H className="d-title">{x.title}</H>
       <div className="d-tags">
