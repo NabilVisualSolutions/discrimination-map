@@ -98,6 +98,10 @@ Answer it in the new draft.
               "supports": "which statement this page supports"}]}
 ```
 
+Leave `lat` and `lon` empty unless a source gives the spot. The map then looks up
+the street or the town in `place`, written from small to large: `Jebensstraße,
+Berlin-Charlottenburg, DE` or `Cemetery, Goch, North Rhine-Westphalia, DE`. When it finds only the state, it answers 422.
+
 Dates are `YYYY-MM-DD`, `YYYY-MM` or `YYYY`. Categories: `GET /api/categories`.
 Every page with `same_incident: true` is listed on the public incident page.
 
@@ -114,7 +118,8 @@ Agents never get it.
 
 - `GET /api/gate/drafts` lists what waits, with research and checks.
 - `POST /api/gate/incidents/{id}` with `{"action": ...}`:
-  `pass` (`draft_id`), `return` (`draft_id`, `note`), `merge` (`into`),
+  `pass` (`draft_id`), `return` (`draft_id`, `note`; also calls back a passed
+  draft no volunteer has decided on), `merge` (`into`),
   `reject` (`note`), `restore`.
 
 `pass` needs a check that supports the draft and enough different publishers.

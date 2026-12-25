@@ -727,3 +727,95 @@ def test_reports_of_a_hidden_incident_leave_the_public_feed():
     assert {named, merged} <= {r["id"] for r in db.list_reports(viewer_is_reviewer=True)}
     act(named, action="restore")
     assert feed() == {keep, named, merged}
+
+
+# ---- the pin of a draft ----------------------------------------------------- #
+
+@pytest.mark.parametrize("place, lat, lon", [
+    ("City centre, Bayreuth, Bavaria, DE", 49.95, 11.58),
+    ("Municipal cemetery, Goch, North Rhine-Westphalia, DE", 51.68, 6.16),
+    ("Synagogue of the Jewish community of the Rhine-Palatinate, Speyer, Rhineland-Palatinate, DE", 49.32, 8.43),
+    ("Brandenburg Gate, Berlin-Mitte, DE", 52.52, 13.40),
+    ("Station, Frankfurt (Oder), Brandenburg, DE", 52.35, 14.55),
+    ("North Rhine-Westphalia, DE", 51.43, 7.66),           # only the state is known: its centre is honest
+])
+def test_a_draft_without_coordinates_is_pinned_in_its_town(place, lat, lon, monkeypatch):
+    monkeypatch.setattr(incident_routes.geolocate, "nominatim_search", lambda *a, **k: [])
+    iid = candidate()["incident_id"]
+    assert submit(iid, draft(place=place, lat=None, lon=None)).status_code == 201
+    p = client.get("/api/gate/drafts", headers=GATE).json()["drafts"][0]["payload"]
+    assert (p["lat"], p["lon"]) == (pytest.approx(lat, abs=0.05), pytest.approx(lon, abs=0.05)) and p["town_only"]
+
+
+def test_a_town_that_is_not_found_is_not_pinned_in_the_middle_of_the_state():
+    iid = candidate()["incident_id"]
+    r = submit(iid, draft(place="Hochsauerlandkreis, North Rhine-Westphalia, DE", lat=None, lon=None))
+    assert r.status_code == 422 and "Town, State" in r.json()["detail"]
+    r = submit(iid, draft(place="Hochsauerlandkreis, North Rhine-Westphalia, DE", lat=51.35, lon=8.28), researched=False)
+    assert r.status_code == 201
+
+
+def test_a_place_in_another_country_is_not_taken():
+    assert incident_routes.geolocate.from_place("Main Street, Paris, Texas, US") is None
+
+
+def test_the_gate_can_call_back_a_draft_no_volunteer_has_decided_on():
+    iid, did = ready()
+    assert gate(iid, action="return", draft_id=did, note="The pin is in the wrong town").status_code == 200
+    assert volunteer().get("/api/admin/incidents/review").json()["drafts"] == []
+    assert decide(iid, did).status_code == 409
+    t = client.post("/api/agent/tasks?role=investigator", headers=agent()).json()["tasks"][0]
+    assert t["returned_because"] == "The pin is in the wrong town"
+    live, done = ready(title="Swastika on a school in Kassel", date="2026-11-03", place="Kassel")
+    assert decide(live, done).status_code == 200
+    assert gate(live, action="return", draft_id=done, note="too late").status_code == 409
+
+
+def nominatim(monkeypatch, *hits):
+    asked = []
+    monkeypatch.setattr(incident_routes.geolocate, "nominatim_search",
+                        lambda q, *a, **k: asked.append(q) or [dict(lat=str(a), lon=str(b)) for a, b in hits])
+    return asked
+
+
+def test_a_named_street_is_pinned_in_place(monkeypatch):
+    asked = nominatim(monkeypatch, (52.5069, 13.3322))
+    p = incident_routes.pin("Jebensstraße, Berlin-Charlottenburg, DE", "racism", False)
+    assert p == {"lat": 52.5069, "lon": 13.3322, "town_only": False}
+    assert asked == ["Jebensstraße, Berlin-Charlottenburg, DE"]
+    incident_routes.pin("Kreutzigerstraße and Boxhagener Straße, Berlin-Friedrichshain, DE", "racism", False)
+    assert asked[-1] == "Kreutzigerstraße, Berlin-Friedrichshain, DE"
+
+
+def test_a_street_of_the_same_name_in_another_town_is_not_taken(monkeypatch):
+    nominatim(monkeypatch, (48.1, 11.5))
+    p = incident_routes.pin("Jebensstraße, Berlin-Charlottenburg, DE", "racism", False)
+    assert p["town_only"] and p["lat"] == pytest.approx(52.52)
+
+
+@pytest.mark.parametrize("place, category, private", [
+    ("Grevener Straße, Münster, North Rhine-Westphalia, DE", "other", True),
+    ("Hauptstraße, Bayreuth, Bavaria, DE", "sexual_violence", False),
+    ("Municipal cemetery, Goch, North Rhine-Westphalia, DE", "banned_symbol", False),
+])
+def test_private_sensitive_and_vague_places_are_never_looked_up_outside(monkeypatch, place, category, private):
+    asked = nominatim(monkeypatch, (51.96, 7.62))
+    assert incident_routes.pin(place, category, private)["town_only"] and asked == []
+
+
+def test_waiting_drafts_can_be_pinned_again(monkeypatch):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+    import repin_drafts
+    nominatim(monkeypatch)
+    iid, did = ready(draft(place="Jebensstraße, Berlin-Charlottenburg, DE", lat=None, lon=None))
+    given = ready(title="Swastika on a school in Kassel", date="2026-11-03", place="Kassel")[1]
+    nominatim(monkeypatch, (52.5069, 13.3322))
+
+    def pins():
+        return {d["id"]: (d["payload"]["lat"], d["payload"]["lon"]) for d in incidents.drafts("ready")}
+
+    before = pins()
+    assert repin_drafts.repin(apply=False) == 1 and pins() == before
+    assert repin_drafts.repin(apply=True) == 1
+    assert pins() == {**before, did: (52.5069, 13.3322)} and before[given] == (51.4825, 11.9701)
+    assert repin_drafts.repin(apply=True) == 0
