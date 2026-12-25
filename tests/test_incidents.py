@@ -901,3 +901,19 @@ def test_the_research_page_lists_real_incidents_only():
     assert send("/api/gate/sorting", agent(), v={group_of(b): "real"}).status_code == 401
     assert send("/api/gate/sorting", GATE, v={group_of(b): "real"}).json()["stored"] == 1
     assert group_of(b) in ids()
+
+
+def test_the_gate_can_find_and_merge_repeats_of_one_event():
+    a = lead("Attack on a mosque in Milwaukee", place=None, lat=None, lon=None, ts=NOW - 30 * 86400)
+    b = lead("Milwaukee mosque shooting reported", place=None, lat=None, lon=None)
+    incidents.assign_new()
+    incidents.sort_leads({group_of(a): "real", group_of(b): "real"}, "agent:a")
+    assert client.get("/api/gate/leads", headers=agent()).status_code == 401
+    items = client.get("/api/gate/leads", headers=GATE).json()["items"]
+    assert [i["incident_id"] for i in items] == sorted([group_of(a), group_of(b)])
+    assert all("Milwaukee" in i["title"] for i in items)
+    first, second = (i["incident_id"] for i in items)
+    assert gate(second, action="merge", into=first).status_code == 200
+    items = client.get("/api/gate/leads", headers=GATE).json()["items"]
+    assert [(i["incident_id"], i["links"]) for i in items] == [(first, 2)]
+    assert listed()["total"] == 1

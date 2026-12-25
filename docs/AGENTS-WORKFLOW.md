@@ -138,6 +138,9 @@ Agents never get it.
   draft no volunteer has decided on), `merge` (`into`),
   `reject` (`note`), `restore`.
 - `POST /api/gate/sorting` corrects a judgement; same body as the agents' call.
+- `GET /api/gate/leads?after=0&n=500` lists what the research page shows
+  unchecked, with each entry's first post, to find repeats of one event. Merge
+  only when place, time and facts fit; two similar attacks are two incidents.
 
 `pass` needs a check that supports the draft and enough different publishers.
 It hands the draft to the volunteers and publishes nothing.
