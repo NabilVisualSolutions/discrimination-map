@@ -104,8 +104,7 @@ def test_every_sensitive_spelling_is_blurred(category):
 
 
 def test_non_sensitive_verified_report_is_blurred_for_the_public():
-    # Changed 2026-11: the guide promises the public never sees an exact
-    # location, and a verified row can be a person's own filing.
+    # A person's own filing where they did not ask for the exact spot.
     rid = verified_report("banned_symbol")
     assert coords_for(new_client(), rid) != (52.52, 13.405)
 

@@ -266,12 +266,13 @@ def test_apply_endpoint_and_admin_listing():
     assert any(a["email"] == "volunteer@dxmap-tests.example-org.dev" for a in apps)
 
 
-def test_scraped_lead_is_public_as_unchecked_and_blurred():
+def test_scraped_lead_is_public_as_unchecked_and_in_place():
     """
     Agent-scraped items carry a real source `url`, so they enter as
     'unverified' leads (not 'pending'). Since 2026-11-15 the public map shows
-    them, marked as not checked by a person and always blurred. Reviewers see
-    the real location to judge it. An unchecked lead without a place stays
+    them, marked as not checked by a person. Since 2026-12-25 they are shown in
+    place (the centre of the town the text names): only a reporter can choose
+    to blur, and nobody filed these. An unchecked lead without a place stays
     off the public list; a people-filed 'pending' report stays off entirely.
     """
     new_id = db.insert_report(
@@ -285,7 +286,7 @@ def test_scraped_lead_is_public_as_unchecked_and_blurred():
     assert new_id in public
     pub = public[new_id]
     assert pub["status"] == "unverified" and not pub.get("human_verified")
-    assert pub["fuzzed"] is True and (pub["lat"], pub["lon"]) != (52.5200, 13.4000)
+    assert not pub.get("fuzzed") and (pub["lat"], pub["lon"]) == (52.5200, 13.4000)
 
     unlocated = db.insert_report(
         source="mastodon", external_id="test_scraped_2", title="Scraped, no place",
@@ -337,9 +338,9 @@ def test_sexual_violence_report_uses_wider_fuzz_radius(monkeypatch):
     assert max(dists_km) > app_module.DEFAULT_FUZZ_RADIUS_M / 1000  # wider than the default 500 m
 
 
-def test_every_public_pin_is_blurred_except_pure_solidarity_events(monkeypatch):
-    # A verified, non-sensitive row used to go out with its exact point. That
-    # includes a person's own filing, where the filer chose the point.
+def test_collected_pins_are_in_place_except_sensitive_ones(monkeypatch):
+    # Owner decision 2026-12-25: in place unless a reporter chose to blur. Where
+    # no reporter could choose, sexual violence and harassment stay blurred.
     monkeypatch.setattr(db, "_FUZZ_SECRET", bytes(range(32)))
 
     def add(tag, category):
@@ -355,11 +356,11 @@ def test_every_public_pin_is_blurred_except_pure_solidarity_events(monkeypatch):
     sensitive_mixed = add("sensitive", "solidarity_event,harassment")
 
     feed = {r["id"]: r for r in client.get("/api/reports?all=true").json()["reports"]}
-    for rid in (violence, mixed, sensitive_mixed):
-        assert feed[rid].get("fuzzed") is True
-        assert (feed[rid]["lat"], feed[rid]["lon"]) != (52.5200, 13.4000)
-    assert (feed[solidarity]["lat"], feed[solidarity]["lon"]) == (52.5200, 13.4000)
-    assert not feed[solidarity].get("fuzzed")
+    assert feed[sensitive_mixed].get("fuzzed") is True
+    assert (feed[sensitive_mixed]["lat"], feed[sensitive_mixed]["lon"]) != (52.5200, 13.4000)
+    for rid in (violence, mixed, solidarity):
+        assert (feed[rid]["lat"], feed[rid]["lon"]) == (52.5200, 13.4000)
+        assert not feed[rid].get("fuzzed")
 
     # Moderators still see the real place, so they can review it.
     reviewer = TestClient(app_module.app)

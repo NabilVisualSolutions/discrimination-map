@@ -26,6 +26,8 @@ import agent
 import auth
 import db
 import google_login
+import incident_routes
+import incidents
 import lawref
 import mailer
 import security
@@ -55,6 +57,9 @@ async def lifespan(app: FastAPI):
     """Init DB, bootstrap the first admin, start the heartbeat + self-check loops."""
     db.init_db()
     auth.bootstrap_admin()
+    # Group what is stored but not yet grouped. In a thread: the first run after
+    # an upgrade covers every stored lead, and the site must answer meanwhile.
+    _tasks.append(asyncio.create_task(asyncio.to_thread(incidents.assign_new)))
     # DXMAP_AGENT=off: no scraping (local review against a copied database,
     # or while production is under attack and the feeds are being gamed).
     if os.environ.get("DXMAP_AGENT", "on").lower() != "off":
@@ -299,6 +304,7 @@ class UserReport(BotFields):
 SENSITIVE_CATEGORIES = {"sexual_violence", "harassment"}
 SENSITIVE_FUZZ_RADIUS_M = 5000
 DEFAULT_FUZZ_RADIUS_M = 500
+DISTRICT_FUZZ_RADIUS_M = 2000   # a private home or a shelter found by an agent
 
 
 # @user and @user@instance.tld, not an e-mail address (a word character
@@ -327,6 +333,35 @@ def _is_solidarity_only(category: str) -> bool:
     return bool(tokens) and all(t == "solidarity_event" for t in tokens)
 
 
+def _public_point(key: int, category: str, lat: float, lon: float, *, filed: bool,
+                  asked_exact: bool = False, private_place: bool = False) -> tuple[float, float, bool]:
+    """
+    Coordinates as the public may see them, and whether they were blurred. One
+    rule for the report feed and the incident pages, keyed on the same id, so
+    comparing the two never narrows a location down.
+
+    Owner decision 2026-12-25: a location is shown in place, not blurred,
+    unless the person who filed the report chose to blur it.
+      * Filed by a person: their choice (`show_exact`, which a reviewer can
+        change). Reports from before that date were filed under "blurred unless
+        you ask", so an old report without the request stays blurred.
+      * Collected or investigated, so nobody was there to choose: in place,
+        except private homes and shelters, and sexual violence and harassment,
+        which stay at district level.
+    """
+    sensitive = security.is_sensitive(category)
+    if filed:
+        exact = asked_exact or (not sensitive and _is_solidarity_only(category))
+    else:
+        exact = not sensitive and not private_place
+    if exact:
+        return lat, lon, False
+    radius = (SENSITIVE_FUZZ_RADIUS_M if sensitive else DISTRICT_FUZZ_RADIUS_M if private_place
+              else DEFAULT_FUZZ_RADIUS_M)
+    lat, lon = db.fuzz_coords(key, lat, lon, radius_m=radius)
+    return lat, lon, True
+
+
 ANON_EDIT_WINDOW_SECONDS = int(os.environ.get("DXMAP_ANON_EDIT_WINDOW", str(60 * 60)))
 
 
@@ -340,11 +375,9 @@ def get_reports(
 ):
     """
     Return recent reports. By default only mapped (located) ones.
-    Every located report gets its coordinates blurred (500 m) for anyone not
-    logged in as ADMIN/VERIFIER, verified or not, so no public pin can point
-    at a real address. Sensitive categories (sexual violence, harassment)
-    are blurred wider (5 km). Only a pure solidarity event keeps its real
-    place. Logged-in moderators see the real location to review it.
+    Which coordinates the public sees is decided by _public_point: in place,
+    unless the reporter chose to blur. Logged-in moderators always see the
+    real location to review it.
 
     Optional `as_of` (unix timestamp): only return reports with
     created_at <= as_of. Enables server-side timeline filtering so clients
@@ -366,18 +399,10 @@ def get_reports(
             r["body"] = _strip_handles(r.get("body"))
             if r["lat"] is None or r["lon"] is None:
                 continue
-            sensitive = security.is_sensitive(r["category"])
-            # Public pins are blurred by default. The exact spot shows only
-            # when the reporter asked for it (or a reviewer set it) AND a
-            # person has verified the report. Same rule for every category,
-            # sensitive ones included (owner decision 2026-11-14). A pure
-            # solidarity event (a public rally) keeps its place as before,
-            # unless sensitive.
-            exact = (r.get("show_exact") and r.get("human_verified")) or (
-                not sensitive and _is_solidarity_only(r["category"]))
-            if not exact:
-                radius = SENSITIVE_FUZZ_RADIUS_M if sensitive else DEFAULT_FUZZ_RADIUS_M
-                r["lat"], r["lon"] = db.fuzz_coords(r["id"], r["lat"], r["lon"], radius_m=radius)
+            r["lat"], r["lon"], blurred = _public_point(
+                r["id"], r["category"], r["lat"], r["lon"], filed=r["source"] == "user",
+                asked_exact=bool(r.get("show_exact") and r.get("human_verified")))
+            if blurred:
                 r["fuzzed"] = True
     return {"reports": reports}
 
@@ -1050,7 +1075,8 @@ class EntryReportBody(BotFields):
     notice-and-action): which entry, why, and that they act in good faith.
     Contact is optional, as for a symbol proposal.
     """
-    report_id: int = Field(ge=1)
+    report_id: int | None = Field(default=None, ge=1)
+    incident_id: int | None = Field(default=None, ge=1)
     reason: str = Field(min_length=10, max_length=2000)
     good_faith: bool
     email: str = Field(default="", max_length=200)
@@ -1079,13 +1105,18 @@ def report_entry(body: EntryReportBody, request: Request):
     an admin acts; the notifier gets no automatic reply.
     """
     _bot_check(body, request)
-    if db.get_report(body.report_id) is None:
+    if body.incident_id is not None:
+        known, what = incidents.public_file(body.incident_id) is not None, f"INCIDENT #{body.incident_id}"
+    else:
+        known = body.report_id is not None and db.get_report(body.report_id) is not None
+        what = f"ENTRY REPORT #{body.report_id}"
+    if not known:
         raise HTTPException(status_code=404, detail="Entry not found")
     new_id = db.create_application(
         name="(entry report)",
         email=body.email or "no-reply@dxmap.local",
         interest="other",
-        message=f"[ENTRY REPORT #{body.report_id}] {body.reason}\nGood faith confirmed: yes",
+        message=f"[{what}] {body.reason}\nGood faith confirmed: yes",
     )
     return {"id": new_id, "status": "received"}
 
@@ -1260,6 +1291,13 @@ def index():
     return FileResponse(path)
 
 
+@app.get("/incidents")
+@app.get("/incidents/{incident_id}")
+def incidents_page(incident_id: int | None = None):
+    """The all-incidents page. Same bundle as the map; the client picks the view."""
+    return index()
+
+
 @app.get("/awareness")
 def awareness_page():
     """Serve the far-right symbol recognition/awareness reference."""
@@ -1315,6 +1353,9 @@ def admin_page():
     if not os.path.exists(path):
         return JSONResponse({"error": "admin page not built"}, status_code=500)
     return FileResponse(path)
+
+
+app.include_router(incident_routes.make_router(_public_point, _strip_handles, _normalise_categories))
 
 
 # Any other static assets (there are none by default, but future-proof).

@@ -194,6 +194,9 @@ _MIGRATIONS: list[tuple[str, str]] = [
     # Takes effect only once a person has verified the report (human_verified)
     # and a reviewer can switch it either way. Default 0: blurred.
     ("reports", "ALTER TABLE reports ADD COLUMN show_exact INTEGER NOT NULL DEFAULT 0"),
+    # The link without scheme, www or tracking tags. UNIQUE (index below), so
+    # the database itself refuses the same page twice.
+    ("reports", "ALTER TABLE reports ADD COLUMN url_key TEXT"),
 ]
 
 # How a report_history row counts as a human decision. edited_by is 'self'
@@ -266,10 +269,28 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
     # ALTER TABLE loop just ran.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_occurred ON reports(occurred_at)")
+    _backfill_url_keys(conn)
     # Sessions from before the cookie value was hashed hold raw tokens that can
     # never match again (lookups hash the cookie): remove them. A real hash is
     # always 64 hex characters.
     conn.execute("DELETE FROM sessions WHERE length(token) != 64")
+
+
+def _backfill_url_keys(conn: sqlite3.Connection) -> None:
+    """Fill url_key for rows written before it existed. Where two old rows share
+    a page the oldest keeps the key and the others stay NULL: nothing is deleted."""
+    from rssfeeds import url_key
+    rows = conn.execute("SELECT id, url FROM reports WHERE url_key IS NULL AND url IS NOT NULL ORDER BY id").fetchall()
+    if rows:
+        taken = {r["url_key"] for r in conn.execute("SELECT url_key FROM reports WHERE url_key IS NOT NULL")}
+        fill = []
+        for r in rows:
+            key = url_key(r["url"])
+            if key not in taken:
+                taken.add(key)
+                fill.append((key, r["id"]))
+        conn.executemany("UPDATE reports SET url_key = ? WHERE id = ?", fill)
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_url_key ON reports(url_key)")
 
 
 def _migrate_users_table(conn: sqlite3.Connection) -> None:
@@ -375,6 +396,8 @@ def init_db() -> None:
     with _conn() as conn:
         conn.executescript(_SCHEMA)
         _run_migrations(conn)
+    import incidents  # local import: incidents imports db
+    incidents.init()
 
 
 def insert_report(
@@ -428,6 +451,8 @@ def insert_report(
     # protocol-relative URL here would become a clickable link in the UI.
     if normalized_url and not normalized_url.lower().startswith(("http://", "https://")):
         return None
+    from rssfeeds import url_key as _url_key  # local import: rssfeeds has no db dependency
+    key = _url_key(normalized_url) if normalized_url else None
     if status is None:
         status = "unverified" if normalized_url else "pending"
     ts = created_at if created_at is not None else int(time.time())
@@ -436,7 +461,7 @@ def insert_report(
         with _conn() as conn:
             if normalized_url:
                 existing = conn.execute(
-                    "SELECT id FROM reports WHERE url = ? LIMIT 1", (normalized_url,)
+                    "SELECT id FROM reports WHERE url = ? OR url_key = ? LIMIT 1", (normalized_url, key)
                 ).fetchone()
                 if existing is not None:
                     return None
@@ -446,17 +471,17 @@ def insert_report(
                     (source, external_id, title, body, url, category,
                      reason, evidence, law, impact, verified, status,
                      lat, lon, place, located, created_at, occurred_at, edit_token,
-                     source_name, show_exact)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     source_name, show_exact, url_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (source, external_id, title, body, normalized_url, category,
                  reason, evidence, law, impact, 1 if status == "verified" else 0, status,
                  lat, lon, place, located, ts, occ, secrets.token_urlsafe(16),
-                 source_name, 1 if show_exact else 0),
+                 source_name, 1 if show_exact else 0, key),
             )
             return cur.lastrowid
     except sqlite3.IntegrityError:
-        # UNIQUE(source, external_id) collision -> already have it.
+        # UNIQUE(source, external_id) or url_key collision -> already have it.
         return None
 
 
@@ -546,6 +571,7 @@ def _strip_token(row: dict[str, Any]) -> dict[str, Any]:
     """Never let `edit_token` leak through a listing endpoint — it's a
     bearer credential, only handed back once, at creation."""
     row.pop("edit_token", None)
+    row.pop("url_key", None)
     return row
 
 

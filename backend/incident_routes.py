@@ -1,0 +1,344 @@
+"""
+HTTP routes for incidents: the public pages, the agents and the gate.
+
+Three separate keys, each off until set, so holding one never grants another:
+  DXMAP_AGENT_TOKEN    /api/agent/*  queue, candidates, drafts. Cannot publish.
+  DXMAP_GATE_TOKEN     /api/gate/*   approve, return, reject, merge, restore.
+  DXMAP_SERVICE_TOKEN  (app.py)      volunteer verdicts, "Human verified".
+Nothing here can set human_verified.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+from typing import Any, Callable, Literal, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, field_validator
+
+import auth
+import geolocate
+import incidents
+import security
+
+AGENT_TOKEN = os.environ.get("DXMAP_AGENT_TOKEN", "").strip()
+GATE_TOKEN = os.environ.get("DXMAP_GATE_TOKEN", "").strip()
+
+MAP_LIMIT = 2000        # pins on the map; the all-incidents page has the rest
+CSV_LIMIT = 50_000
+_NAME = r"^[a-z0-9][a-z0-9_.\-]{1,39}$"
+
+
+def _check(request: Request, given: str, expected: str, what: str) -> None:
+    if not expected:
+        raise HTTPException(status_code=503, detail=f"{what} access is not configured")
+    if not security.token_equal(given, expected):
+        security.enforce(request, f"{what}-bad-token", [(10, 60)])
+        raise HTTPException(status_code=401, detail="Bad token")
+
+
+def require_agent(request: Request, x_agent_token: str = Header(default=""),
+                  x_agent_name: str = Header(default="")) -> str:
+    _check(request, x_agent_token, AGENT_TOKEN, "agent")
+    if not re.fullmatch(_NAME, x_agent_name):
+        raise HTTPException(status_code=422, detail="X-Agent-Name: 2 to 40 of a-z 0-9 _ . -")
+    return f"agent:{x_agent_name}"
+
+
+def require_gate(request: Request, x_gate_token: str = Header(default="")) -> str:
+    # The same value for both keys would let an agent approve its own draft.
+    if GATE_TOKEN and GATE_TOKEN == AGENT_TOKEN:
+        raise HTTPException(status_code=503, detail="gate and agent tokens must differ")
+    _check(request, x_gate_token, GATE_TOKEN, "gate")
+    return "gate"
+
+
+class Candidate(BaseModel):
+    title: str = Field(min_length=5, max_length=300)
+    date: str | None = Field(default=None, max_length=40)       # as given, may be vague
+    place: str | None = Field(default=None, max_length=200)
+    summary: str | None = Field(default=None, max_length=1500)
+    kind: str | None = Field(default=None, max_length=100)
+    links: list[str] = Field(default_factory=list, max_length=5)
+
+
+class Chunk(BaseModel):
+    chunk: str = Field(min_length=1, max_length=120)
+    items: list[Candidate] = Field(min_length=1, max_length=20)
+
+
+class Source(BaseModel):
+    url: str = Field(max_length=1000, pattern=r"^https?://[^\s/]+\.[^\s]+$")
+    publisher: str = Field(min_length=2, max_length=120)
+    title: str = Field(min_length=3, max_length=300)
+    published_on: str | None = None
+    supports: str = Field(min_length=3, max_length=400)
+
+    @field_validator("published_on")
+    @classmethod
+    def _date(cls, v: str | None) -> str | None:
+        if v and not incidents.valid_date(v):
+            raise ValueError("use YYYY-MM-DD, YYYY-MM or YYYY")
+        return v or None
+
+
+class Draft(BaseModel):
+    title: str = Field(min_length=10, max_length=200)
+    summary: str = Field(min_length=40, max_length=3000)
+    occurred_on: str
+    place: str = Field(min_length=2, max_length=200)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    category: str = Field(max_length=120)
+    targeted: str = Field(min_length=2, max_length=300)
+    outcome: str = Field(min_length=2, max_length=600)
+    unknowns: list[str] = Field(default_factory=list, max_length=12)
+    # A home, a shelter or asylum housing: shown at district level only.
+    private_place: bool
+    # Deaths, serious violence or a claimed motive: two publishers needed.
+    serious: bool
+    sources: list[Source] = Field(min_length=1, max_length=12)
+
+    @field_validator("occurred_on")
+    @classmethod
+    def _date(cls, v: str) -> str:
+        if not incidents.valid_date(v):
+            raise ValueError("use YYYY-MM-DD, YYYY-MM or YYYY, not in the future")
+        return v
+
+
+class DraftBody(BaseModel):
+    incident_id: int
+    draft: Draft
+
+
+class CheckBody(BaseModel):
+    incident_id: int
+    draft_id: int
+    verdict: Literal["supported", "not_supported"]
+    notes: str = Field(min_length=10, max_length=3000)
+    opened: list[str] = Field(min_length=1, max_length=12)
+
+
+class GateBody(BaseModel):
+    action: Literal["approve", "return", "reject", "merge", "restore"]
+    draft_id: int | None = None
+    into: int | None = None
+    note: str = Field(default="", max_length=1000)
+
+
+def make_router(public_point: Callable, strip_handles: Callable, normalise_categories: Callable) -> APIRouter:
+    r = APIRouter()
+
+    def is_reviewer(user: Optional[dict]) -> bool:
+        return bool(user and user["role"] in ("VERIFIER", "ADMIN"))
+
+    def view(x: dict[str, Any], reviewer: bool) -> dict[str, Any]:
+        """An incident as this visitor may see it."""
+        y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place")}
+        # A collected lead is placed at the centre of the town its text names.
+        y["town_centre"] = not x["own_location"] and not x["user_filed"] and x["lat"] is not None
+        if reviewer:
+            return y
+        y["title"] = strip_handles(x["title"])
+        if x["user_filed"]:
+            # Same rounding as the report feed: a filing time must not be
+            # matchable to one logged request.
+            y["ts"] -= y["ts"] % 900
+            y["created_at"] -= y["created_at"] % 900
+        if x["lat"] is not None and x["lon"] is not None:
+            # Keyed on the report whose point this is, as in /api/reports. An
+            # investigated location has its own key space (negative).
+            key = -x["id"] if x["own_location"] else x["report_id"]
+            # A group is sensitive as soon as one of its categories is.
+            cat = x["category"] if x["review"] == "human" else ",".join(x["categories"])
+            y["lat"], y["lon"], y["fuzzed"] = public_point(
+                key, cat, x["lat"], x["lon"], filed=x["user_filed"] and not x["own_location"],
+                asked_exact=x["show_exact"] and x["review"] == "human", private_place=x["private_place"])
+        return y
+
+    def cached(request: Request, response: Response, tag: str) -> bool:
+        """ETag on the change counter: the map's minute poll costs nothing when
+        nothing changed. True means answer 304."""
+        etag = f'W/"{tag}"'
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "private, no-cache"
+        response.headers["Vary"] = "Cookie"
+        return request.headers.get("if-none-match") == etag
+
+    def filters(
+        q: str = Query(default="", max_length=120), category: str = Query(default="", max_length=60),
+        country: str = Query(default="", max_length=2), review: Literal["", "lead", "sources", "human"] = "",
+        date_from: str = Query(default="", max_length=10, pattern=r"^(\d{4}(-\d{2}){0,2})?$"),
+        date_to: str = Query(default="", max_length=10, pattern=r"^(\d{4}(-\d{2}){0,2})?$"),
+        context: bool = False,
+    ) -> dict[str, Any]:
+        return dict(q=q, category=category, country=country.upper(), review=review,
+                    date_from=date_from, date_to=date_to, context=context)
+
+    # ---- public ---------------------------------------------------------- #
+
+    @r.get("/api/incidents/map")
+    def incident_map(request: Request, response: Response, context: bool = False,
+                     user: dict | None = Depends(auth.get_current_user)):
+        """Pins for the map: every checked incident plus the newest open leads."""
+        security.enforce(request, "incidents-map", [(300, 60)])
+        reviewer = is_reviewer(user)
+        # Read before the data it labels: a change in between only costs a refetch.
+        if cached(request, response, f"m{incidents.revision()}-{int(reviewer)}{int(context)}"):
+            return Response(status_code=304, headers=dict(response.headers))
+        items = incidents.query(incidents.snapshot(reviewer), context=context)
+        placed = [x for x in items if x["lat"] is not None]
+        checked = [x for x in placed if x["review"] != "lead"]
+        leads = [x for x in placed if x["review"] == "lead"][:max(0, MAP_LIMIT - len(checked))]
+        shown = sorted(checked + leads, key=lambda x: (x["ts"], x["id"]), reverse=True)
+        drop = ("categories", "lead_sources", "country", "status")
+        return {"total": len(items),
+                "incidents": [{k: v for k, v in view(x, reviewer).items() if k not in drop} for x in shown]}
+
+    @r.get("/api/incidents")
+    def incident_list(request: Request, f: dict = Depends(filters),
+                      page: int = Query(default=1, ge=1), per_page: int = Query(default=25, ge=1, le=100),
+                      sort: Literal["date", "coverage"] = "date",
+                      user: dict | None = Depends(auth.get_current_user)):
+        security.enforce(request, "incidents-list", [(120, 60)])
+        reviewer = is_reviewer(user)
+        items = incidents.query(incidents.snapshot(reviewer), **f)
+        if sort == "coverage":
+            items = sorted(items, key=lambda x: (-(x["n_leads"] + x["n_sources"]), -x["ts"]))
+        start = (page - 1) * per_page
+        return {"total": len(items), "page": page, "per_page": per_page,
+                "incidents": [view(x, reviewer) for x in items[start:start + per_page]]}
+
+    @r.get("/api/incidents/stats")
+    def incident_stats(request: Request, f: dict = Depends(filters)):
+        """Numbers behind the charts. Always the public set, for everyone."""
+        security.enforce(request, "incidents-stats", [(120, 60)])
+        snap = incidents.snapshot(False)
+        countries = sorted({x["country"] for x in snap if x["country"]})
+        return {**incidents.stats(incidents.query(snap, **f)), "countries": countries, "all_total": len(snap)}
+
+    @r.get("/api/incidents/export.csv")
+    def incident_csv(request: Request, f: dict = Depends(filters)):
+        security.enforce(request, "incidents-csv", [(6, 60), (40, 3600)])
+        cols = ["id", "date", "date_basis", "title", "category", "place", "country", "review", "n_leads",
+                "n_sources", "has_report", "lat", "lon"]
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(cols + ["url"])
+        for x in incidents.query(incidents.snapshot(False), **f)[:CSV_LIMIT]:
+            y = view(x, False)
+            w.writerow([_cell(y[c]) for c in cols] + [f"{str(request.base_url).rstrip('/')}/incidents/{x['id']}"])
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="dx-map-incidents.csv"'})
+
+    @r.get("/api/incidents/{incident_id}")
+    def incident_file(incident_id: int, request: Request, user: dict | None = Depends(auth.get_current_user)):
+        security.enforce(request, "incident-file", [(120, 60)])
+        reviewer = is_reviewer(user)
+        x = incidents.public_file(incident_id, reviewer)
+        if x is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        y = view(x, reviewer)
+        if not reviewer:
+            for lead in y["leads"]:
+                for k in ("title", "body", "reason", "evidence", "impact"):
+                    if k in lead:
+                        lead[k] = strip_handles(lead[k])
+                if lead["source"] == "user":
+                    lead["created_at"] -= lead["created_at"] % 900
+        for lead in y["leads"]:
+            lead["human_verified"] = bool(lead["human_verified"])
+        return y
+
+    # ---- moderators -------------------------------------------------------- #
+
+    @r.post("/api/admin/incidents/{incident_id}/{action}")
+    def moderate_incident(incident_id: int, action: Literal["reject", "restore"],
+                          user: dict = Depends(auth.require_role("ADMIN", "VERIFIER"))):
+        """Take a whole group off the map, or bring it back."""
+        try:
+            (incidents.reject if action == "reject" else incidents.restore)(incident_id, user["email"])
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        return {"id": incident_id, "action": action}
+
+    # ---- agents ------------------------------------------------------------ #
+
+    @r.post("/api/agent/candidates", status_code=201)
+    def agent_candidates(body: Chunk, who: str = Depends(require_agent)):
+        return {"items": incidents.add_candidates(body.chunk, [i.model_dump() for i in body.items], who)}
+
+    @r.post("/api/agent/tasks")
+    def agent_tasks(role: Literal["investigator", "checker"] = "investigator",
+                    n: int = Query(default=1, ge=1, le=10), who: str = Depends(require_agent)):
+        """Lease tasks for 45 minutes. POST, because taking a task changes it."""
+        return {"tasks": incidents.claim(who, role, n)}
+
+    @r.post("/api/agent/drafts", status_code=201)
+    def agent_draft(body: DraftBody, who: str = Depends(require_agent)):
+        d = body.draft.model_dump()
+        try:
+            d["category"] = normalise_categories(d["category"])
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if d["category"] in ("far_right_mention", "user_report"):
+            raise HTTPException(status_code=422, detail="an investigated incident needs a specific category")
+        if d["lat"] is None or d["lon"] is None:
+            hit = geolocate.from_offline(f"in {d['place']}")
+            d["lat"], d["lon"] = (hit[0], hit[1]) if hit else (None, None)
+            d["town_only"] = True
+        if d["lat"] is not None and d["private_place"]:
+            d["lat"], d["lon"] = geolocate.coarsen(d["lat"], d["lon"])  # the address is not even stored
+        for k in ("title", "summary", "targeted", "outcome"):
+            d[k] = strip_handles(d[k])
+        return {"draft_id": _run(incidents.add_draft, body.incident_id, who, "investigator", d)}
+
+    @r.post("/api/agent/checks", status_code=201)
+    def agent_check(body: CheckBody, who: str = Depends(require_agent)):
+        return {"check_id": _run(incidents.add_draft, body.incident_id, who, "checker",
+                                 {"notes": body.notes, "opened": body.opened}, body.draft_id, body.verdict)}
+
+    # ---- the gate ---------------------------------------------------------- #
+
+    @r.get("/api/gate/drafts")
+    def gate_drafts(_: str = Depends(require_gate)):
+        return {"drafts": incidents.open_drafts()}
+
+    @r.post("/api/gate/incidents/{incident_id}")
+    def gate_decide(incident_id: int, body: GateBody, who: str = Depends(require_gate)):
+        if body.action in ("approve", "return") and body.draft_id is None:
+            raise HTTPException(status_code=422, detail="draft_id is required")
+        if body.action == "merge" and body.into is None:
+            raise HTTPException(status_code=422, detail="into is required")
+        if body.action == "approve":
+            _run(incidents.approve, incident_id, body.draft_id, who)
+        elif body.action == "return":
+            _run(incidents.send_back, incident_id, body.draft_id, who, body.note)
+        elif body.action == "reject":
+            _run(incidents.reject, incident_id, who, body.note)
+        elif body.action == "merge":
+            _run(incidents.merge, incident_id, body.into, who, body.note)
+        else:
+            _run(incidents.restore, incident_id, who)
+        return {"id": incident_id, "action": body.action}
+
+    return r
+
+
+def _run(fn: Callable, *args: Any) -> Any:
+    try:
+        return fn(*args)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except incidents.GateError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+def _cell(v: Any) -> Any:
+    """Spreadsheet programs run a cell that starts like a formula."""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
