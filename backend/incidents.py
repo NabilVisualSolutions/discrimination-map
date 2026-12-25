@@ -986,13 +986,16 @@ def refuse(incident_id: int, draft_id: int, actor: str, note: str = "") -> None:
         _log(conn, incident_id, actor, "refuse", note)
 
 
-def send_back(incident_id: int, draft_id: int, actor: str, note: str, state: str = "open") -> None:
-    """Back to the agents with a comment, from the gate or from a volunteer."""
+def send_back(incident_id: int, draft_id: int, actor: str, note: str, *states: str) -> None:
+    """Back to the agents with a comment, from the gate or from a volunteer.
+    The gate may also call back a draft it already passed on (`states`), as
+    long as no volunteer has decided on it."""
     with db._conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        _draft_of(conn, incident_id, draft_id, state)
+        now = conn.execute("SELECT state FROM incident_drafts WHERE id = ?", (draft_id,)).fetchone()
+        _draft_of(conn, incident_id, draft_id, now["state"] if now and now["state"] in states else states[0])
         conn.execute("UPDATE incident_drafts SET state = 'returned' WHERE id = ?", (draft_id,))
-        _log(conn, incident_id, actor, "return" if state == "open" else "comment", note)
+        _log(conn, incident_id, actor, "comment" if states == ("ready",) else "return", note)
 
 
 def reject(incident_id: int, actor: str, note: str = "") -> None:

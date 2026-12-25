@@ -16,6 +16,7 @@ see scripts/build_world_gazetteer.py). `from_offline()` combines them.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import threading
@@ -149,6 +150,8 @@ GAZETTEER: dict[str, tuple[float, float, str]] = {
     "cologne": (50.9375, 6.9603, "Köln, DE"),
     "köln": (50.9375, 6.9603, "Köln, DE"),
     "koeln": (50.9375, 6.9603, "Köln, DE"),
+    "frankfurt oder": (52.3472, 14.5506, "Frankfurt (Oder), DE"),
+    "frankfurt an der oder": (52.3472, 14.5506, "Frankfurt (Oder), DE"),
     "frankfurt": (50.1109, 8.6821, "Frankfurt am Main, DE"),
     "stuttgart": (48.7758, 9.1829, "Stuttgart, DE"),
     "düsseldorf": (51.2277, 6.7735, "Düsseldorf, DE"),
@@ -511,6 +514,68 @@ def from_offline(text: str) -> Optional[tuple[float, float, str]]:
     if best is not None and (old is None or best[6] == "c"):
         return best[2], best[3], best[4]
     return old
+
+
+_US_STATES = frozenset("""AL AK AZ AR CA CO CT FL GA HI ID IL IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ
+    NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC""".split())
+
+
+def from_place(place: str) -> Optional[tuple[float, float, str]]:
+    """Offline lookup of a written place, "Cemetery, Goch, North Rhine-Westphalia, DE".
+
+    Free text and a written place need different reading: here the parts run
+    from small to large, so the town is the last part that is not a region.
+    `from_offline` would settle for the region named next to it. Falls back to
+    the region (`_is_coarse`) when no part is a known town."""
+    parts = [p.strip() for p in place.split(",") if p.strip()]
+    cc = parts.pop() if len(parts) > 1 and re.fullmatch(r"[A-Z]{2}", parts[-1]) else ""
+    for part in reversed(parts):
+        plain = re.sub(r"[()]", "", part)          # "Frankfurt (Oder)"
+        hit = from_offline(f"in {plain}, {cc}" if cc else f"in {plain}")
+        if hit is None or _is_coarse(hit):
+            continue
+        # "Paris, Texas, US" is not Paris, FR.
+        tail = hit[2].rsplit(", ", 1)[-1]
+        if cc and re.fullmatch(r"[A-Z]{2}", tail) and tail != cc and not (cc == "US" and tail in _US_STATES):
+            continue
+        return hit
+    whole = from_offline(f"in {place}")
+    return whole if whole is not None and _is_coarse(whole) else None
+
+
+_STREET = re.compile(r"(stra(ß|ss)e|platz|allee|weg|damm|ufer|ring|gasse|chaussee|promenade|brücke|markt|tor)\b"
+                     r"|\b(street|road|avenue|square|station|gate|rue|place|boulevard|via|piazza|calle|plaza)\b", re.I)
+_TOWN_RADIUS_KM = 25
+
+
+def street_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple[float, float]]:
+    """The spot of a named street or square in `town`, from Nominatim. None when
+    the place names no street, nothing is found, or the hit is in another town.
+    Only for places that sources published; never call it for a private place."""
+    first, _, rest = place.partition(",")
+    first = re.split(r"\s+(?:/|and|und|&)\s+", first.strip())[0]
+    if not rest or not _STREET.search(first):
+        return None
+    for around in (rest.strip(), town[2]):
+        try:
+            found = nominatim_search(f"{first}, {around}", 1)
+        except NominatimBusy:
+            return None
+        for hit in found or []:
+            lat, lon = float(hit["lat"]), float(hit["lon"])
+            km = math.hypot(lat - town[0], (lon - town[1]) * math.cos(math.radians(town[0]))) * 111.2
+            if km <= _TOWN_RADIUS_KM:
+                return round(lat, 5), round(lon, 5)
+    return None
+
+
+def names_only_a_region(place: str) -> bool:
+    """True when every part of a written place is a country, state or Land."""
+    parts = [p.strip() for p in place.split(",") if p.strip()]
+    if len(parts) > 1 and re.fullmatch(r"[A-Z]{2}", parts[-1]):
+        parts.pop()
+    hits = [from_offline(f"in {p}") for p in parts]
+    return bool(hits) and all(h is not None and _is_coarse(h) for h in hits)
 
 
 def _is_coarse(hit: tuple[float, float, str]) -> bool:

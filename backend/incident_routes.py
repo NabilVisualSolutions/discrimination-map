@@ -375,9 +375,10 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
                 raise HTTPException(status_code=422, detail=f"occurred_on {when} is after {s['url']} was published ({pub})"
                                     + (f"; day and month mixed up? {hint}" if hint else ""))
         if d["lat"] is None or d["lon"] is None:
-            hit = geolocate.from_offline(f"in {d['place']}")
-            d["lat"], d["lon"] = (hit[0], hit[1]) if hit else (None, None)
-            d["town_only"] = True
+            try:
+                d.update(pin(d["place"], d["category"], d["private_place"]))
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e))
         if d["lat"] is not None and d["private_place"]:
             d["lat"], d["lon"] = geolocate.coarsen(d["lat"], d["lon"])  # the address is not even stored
         for k in ("title", "summary", "targeted", "outcome"):
@@ -404,7 +405,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         if body.action == "pass":
             _run(incidents.pass_gate, incident_id, body.draft_id, who, body.note)
         elif body.action == "return":
-            _run(incidents.send_back, incident_id, body.draft_id, who, body.note)
+            _run(incidents.send_back, incident_id, body.draft_id, who, body.note, "open", "ready")
         elif body.action == "reject":
             _run(incidents.reject, incident_id, who, body.note)
         elif body.action == "merge":
@@ -414,6 +415,25 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         return {"id": incident_id, "action": body.action}
 
     return r
+
+
+def pin(place: str, category: str, private: bool) -> dict[str, Any]:
+    """Coordinates for a written place: the street if it names one, else the
+    centre of the town (`town_only`). ValueError when only the state is found
+    although a town is named: that pin would stand in the middle of the state,
+    up to hundreds of kilometres away, and look like the town."""
+    hit = geolocate.from_place(place)
+    if hit is None:
+        return {"lat": None, "lon": None, "town_only": True}
+    if geolocate._is_coarse(hit):
+        if not geolocate.names_only_a_region(place):
+            raise ValueError(f"only {hit[2]} was found for this place. Write it as 'Town, State, DE',"
+                             " give lat and lon, or name only the state")
+    elif not private and not security.is_sensitive(category):
+        spot = geolocate.street_in_town(place, hit)
+        if spot:
+            return {"lat": spot[0], "lon": spot[1], "town_only": False}
+    return {"lat": hit[0], "lon": hit[1], "town_only": True}
 
 
 def _run(fn: Callable, *args: Any) -> Any:
