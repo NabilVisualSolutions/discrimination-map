@@ -75,6 +75,8 @@ export interface IncidentFile extends Incident {
 export interface Stats {
   total: number
   all_total: number
+  /** incidents without a known place: here, but not on the map */
+  unplaced: number
   leads: number
   countries: string[]
   by_day: Record<string, number>
@@ -120,8 +122,9 @@ export interface Filters {
   date_from: string
   date_to: string
   context: boolean
+  placed: "" | "yes" | "no"
 }
-export const NO_FILTERS: Filters = { q: "", category: "", country: "", review: "", date_from: "", date_to: "", context: false }
+export const NO_FILTERS: Filters = { q: "", category: "", country: "", review: "", date_from: "", date_to: "", context: false, placed: "" }
 
 /** Only what is set goes into the address, so a shared link stays short. */
 export function toParams(f: Filters): URLSearchParams {
@@ -132,6 +135,7 @@ export function toParams(f: Filters): URLSearchParams {
 export function fromParams(p: URLSearchParams): Filters {
   const day = (k: string) => (/^\d{4}(-\d{2}){0,2}$/.test(p.get(k) ?? "") ? p.get(k)! : "")
   const review = p.get("review") ?? ""
+  const placed = p.get("placed") ?? ""
   return {
     q: (p.get("q") ?? "").slice(0, 120),
     category: (p.get("category") ?? "").slice(0, 60),
@@ -140,6 +144,7 @@ export function fromParams(p: URLSearchParams): Filters {
     date_from: day("date_from"),
     date_to: day("date_to"),
     context: p.get("context") === "true",
+    placed: placed === "yes" || placed === "no" ? placed : "",
   }
 }
 

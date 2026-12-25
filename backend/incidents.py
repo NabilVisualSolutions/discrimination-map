@@ -431,6 +431,13 @@ def _day(ts: int) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
 
 
+# Which reports the public incident pages read. A collected lead without a known
+# place counts too (owner decision 2026-12-25): it is on the research page, not
+# on the map. What a person filed needs a place or a reviewer first.
+_PUBLIC = ("((status = 'unverified' AND (located = 1 OR source != 'user'))"
+           " OR (status = 'verified' AND human_verified = 1))")
+
+
 def snapshot(reviewer: bool) -> list[dict[str, Any]]:
     """Every visible incident, newest first. Cached until any row changes."""
     with _build_lock:           # visitors arriving together wait for one rebuild instead of each doing it
@@ -445,7 +452,7 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
         if hit and hit[0] == rev:
             return hit[1]
         where = ("status NOT IN ('dismissed', 'irrelevant')" if reviewer else
-                 "((status = 'unverified' AND located = 1) OR (status = 'verified' AND human_verified = 1))")
+                 _PUBLIC)
         leads: dict[int, list[sqlite3.Row]] = collections.defaultdict(list)
         merged = {r["id"]: r["merged_into"] for r in conn.execute(
             "SELECT id, merged_into FROM incidents WHERE merged_into IS NOT NULL")}
@@ -544,8 +551,10 @@ def revision() -> int:
 
 
 def query(items: Iterable[dict[str, Any]], *, q: str = "", category: str = "", country: str = "",
-          review: str = "", date_from: str = "", date_to: str = "", context: bool = True) -> list[dict[str, Any]]:
-    """Filter a snapshot. `context=False` leaves out the catch-all category."""
+          review: str = "", date_from: str = "", date_to: str = "", context: bool = True,
+          placed: str = "") -> list[dict[str, Any]]:
+    """Filter a snapshot. `context=False` leaves out the catch-all category;
+    `placed` is "yes" (has a point on the map), "no" or "" for both."""
     needle = _fold(q.strip())
     out = []
     for x in items:
@@ -556,6 +565,8 @@ def query(items: Iterable[dict[str, Any]], *, q: str = "", category: str = "", c
         if country and x["country"] != country:
             continue
         if review and x["review"] != review:
+            continue
+        if placed and (x["lat"] is not None) != (placed == "yes"):
             continue
         if date_from and x["date"][:len(date_from)] < date_from[:len(x["date"])]:
             continue
@@ -588,7 +599,7 @@ def stats(items: list[dict[str, Any]]) -> dict[str, Any]:
             by_day[x["date"]] += 1
             cat_day[c][x["date"]] += 1
     return {
-        "total": len(items), "leads": leads,
+        "total": len(items), "leads": leads, "unplaced": sum(x["lat"] is None for x in items),
         "by_day": dict(sorted(by_day.items())),
         "by_category": dict(by_cat.most_common()),
         "by_country": dict(by_country.most_common()),
@@ -610,7 +621,7 @@ def public_file(incident_id: int, reviewer: bool = False) -> Optional[dict[str, 
     members = [root] + [i for i in merged if _root(i, merged) == root]
     marks = ",".join("?" for _ in members)
     where = ("status NOT IN ('dismissed', 'irrelevant')" if reviewer else
-             "((status = 'unverified' AND located = 1) OR (status = 'verified' AND human_verified = 1))")
+             _PUBLIC)
     with db._conn() as conn:
         inc = conn.execute("SELECT report, checked_at, review FROM incidents WHERE id = ?", (root,)).fetchone()
         leads = [dict(r) for r in conn.execute(

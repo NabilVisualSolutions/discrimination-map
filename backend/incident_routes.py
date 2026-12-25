@@ -216,10 +216,10 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         country: str = Query(default="", max_length=2), review: Literal["", "lead", "sources", "human"] = "",
         date_from: str = Query(default="", max_length=10, pattern=r"^(\d{4}(-\d{2}){0,2})?$"),
         date_to: str = Query(default="", max_length=10, pattern=r"^(\d{4}(-\d{2}){0,2})?$"),
-        context: bool = False,
+        context: bool = False, placed: Literal["", "yes", "no"] = "",
     ) -> dict[str, Any]:
         return dict(q=q, category=category, country=country.upper(), review=review,
-                    date_from=date_from, date_to=date_to, context=context)
+                    date_from=date_from, date_to=date_to, context=context, placed=placed)
 
     # ---- public ---------------------------------------------------------- #
 

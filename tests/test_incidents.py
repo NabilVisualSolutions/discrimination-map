@@ -819,3 +819,24 @@ def test_waiting_drafts_can_be_pinned_again(monkeypatch):
     assert repin_drafts.repin(apply=True) == 1
     assert pins() == {**before, did: (52.5069, 13.3322)} and before[given] == (51.4825, 11.9701)
     assert repin_drafts.repin(apply=True) == 0
+
+
+# ---- incidents without a known place ----------------------------------------- #
+
+def test_incidents_without_a_place_are_on_the_research_page_but_not_on_the_map():
+    here = lead("Moschee in Halle beschmiert, Polizei ermittelt")
+    nowhere = lead("Rassistischer Angriff auf eine Familie", place=None, lat=None, lon=None)
+    filed = lead("Someone told us, no place given", place=None, lat=None, lon=None, source="user")
+    incidents.assign_new()
+    ids = lambda **p: {x["id"] for x in listed(**p)["incidents"]}
+    assert ids() == {group_of(here), group_of(nowhere)}, "a person's own report still waits for a reviewer"
+    assert ids(placed="no") == {group_of(nowhere)} and ids(placed="yes") == {group_of(here)}
+    assert client.get("/api/incidents?placed=maybe").status_code == 422
+    s = client.get("/api/incidents/stats?context=true").json()
+    assert (s["total"], s["unplaced"], s["by_country"][""]) == (2, 1, 1)
+    m = client.get("/api/incidents/map?context=true").json()
+    assert [p["id"] for p in m["incidents"]] == [group_of(here)] and m["total"] == 2
+    x = client.get(f"/api/incidents/{group_of(nowhere)}").json()
+    assert x["lat"] is None and len(x["leads"]) == 1
+    assert client.get(f"/api/incidents/{group_of(filed)}").status_code == 404
+    assert str(group_of(nowhere)) in client.get("/api/incidents/export.csv?context=true").text
