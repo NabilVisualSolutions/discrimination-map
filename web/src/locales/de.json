@@ -232,7 +232,7 @@
   "ip.tabData": "Daten und Diagramme",
   "ip.tabList": "Vorfälle und NVS-Berichte",
   "ip.back": "Zurück zur Karte",
-  "ip.caveat": "Diese Zahlen zeigen, was wir erfasst haben, nicht wie oft solche Vorfälle geschehen. Mehr Beiträge in einer Sprache oder an einem Ort führen zu mehr Einträgen. Die meisten Einträge sind ungeprüfte Hinweise. Einträge ohne bekannten Ort sind hier mitgezählt, stehen aber nicht auf der Karte. Ihr Text bleibt verborgen, bis ihn jemand geprüft hat.",
+  "ip.caveat": "Diese Zahlen zeigen, was wir erfasst haben, nicht wie oft solche Vorfälle geschehen. Mehr Beiträge in einer Sprache oder an einem Ort führen zu mehr Einträgen. Die meisten Einträge sind ungeprüfte Hinweise. Software sortiert Beiträge aus, die keinen Vorfall beschreiben, und kann sich dabei irren. Einträge ohne bekannten Ort stehen nicht auf der Karte, und ihr Text bleibt verborgen, bis ihn jemand geprüft hat.",
   "ip.csv": "CSV herunterladen",
   "ip.error": "Die Daten konnten nicht geladen werden. Bitte versuche es noch einmal.",
   "ip.retry": "Noch einmal",

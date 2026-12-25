@@ -101,7 +101,7 @@ class Draft(BaseModel):
     unknowns: list[str] = Field(default_factory=list, max_length=12)
     # A home, a shelter or asylum housing: shown at district level only.
     private_place: bool
-    # Deaths, serious violence or a claimed motive: two publishers needed.
+    # Deaths, physical attacks, attack plans, arson: two publishers needed.
     serious: bool
     sources: list[Source] = Field(min_length=1, max_length=12)
 
@@ -156,6 +156,15 @@ class CheckBody(BaseModel):
     names_ok: bool
 
 
+class Judged(BaseModel):
+    incident_id: int
+    verdict: Literal["real", "not", "unsure"]
+
+
+class SortBody(BaseModel):
+    items: list[Judged] = Field(min_length=1, max_length=200)
+
+
 class GateBody(BaseModel):
     action: Literal["pass", "return", "reject", "merge", "restore"]
     draft_id: int | None = None
@@ -178,7 +187,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
 
     def view(x: dict[str, Any], reviewer: bool) -> dict[str, Any]:
         """An incident as this visitor may see it."""
-        y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place", "raw")}
+        y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place", "raw", "verdict")}
         # A collected lead is placed at the centre of the town its text names.
         y["town_centre"] = not x["own_location"] and not x["user_filed"] and x["lat"] is not None
         # One person told us and nothing else mentions it: the map draws it as an account.
@@ -250,7 +259,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
                       user: dict | None = Depends(auth.get_current_user)):
         security.enforce(request, "incidents-list", [(120, 60)])
         reviewer = is_reviewer(user)
-        items = incidents.query(incidents.snapshot(reviewer), **f)
+        items = incidents.query(filter(incidents.is_real, incidents.snapshot(reviewer)), **f)
         if sort == "coverage":
             items = sorted(items, key=lambda x: (-(x["n_leads"] + x["n_sources"]), -x["ts"]))
         start = (page - 1) * per_page
@@ -261,7 +270,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
     def incident_stats(request: Request, f: dict = Depends(filters)):
         """Numbers behind the charts. Always the public set, for everyone."""
         security.enforce(request, "incidents-stats", [(120, 60)])
-        snap = incidents.snapshot(False)
+        snap = [x for x in incidents.snapshot(False) if incidents.is_real(x)]
         countries = sorted({x["country"] for x in snap if x["country"]})
         return {**incidents.stats(incidents.query(snap, **f)), "countries": countries, "all_total": len(snap)}
 
@@ -273,7 +282,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(cols + ["url"])
-        for x in incidents.query(incidents.snapshot(False), **f)[:CSV_LIMIT]:
+        for x in incidents.query(filter(incidents.is_real, incidents.snapshot(False)), **f)[:CSV_LIMIT]:
             y = view(x, False)
             w.writerow([_cell(y[c]) for c in cols] + [f"{str(request.base_url).rstrip('/')}/incidents/{x['id']}"])
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
@@ -389,11 +398,26 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         return {"check_id": _run(incidents.add_draft, body.incident_id, who, "checker",
                                  {"notes": body.notes, "opened": body.opened, "names_ok": body.names_ok}, body.draft_id, body.verdict)}
 
+    @r.get("/api/agent/sorting")
+    def agent_to_sort(n: int = Query(default=40, ge=1, le=100), context: bool = False,
+                      _: str = Depends(require_agent)):
+        """Collected posts to judge: a real incident or not?"""
+        return {"items": incidents.to_sort(n, context)}
+
+    @r.post("/api/agent/sorting", status_code=201)
+    def agent_sort(body: SortBody, who: str = Depends(require_agent)):
+        return {"stored": incidents.sort_leads({i.incident_id: i.verdict for i in body.items}, who)}
+
     # ---- the gate ---------------------------------------------------------- #
 
     @r.get("/api/gate/drafts")
     def gate_drafts(_: str = Depends(require_gate)):
         return {"drafts": incidents.drafts("open")}
+
+    @r.post("/api/gate/sorting", status_code=201)
+    def gate_sort(body: SortBody, who: str = Depends(require_gate)):
+        """Correct an agent's judgement."""
+        return {"stored": incidents.sort_leads({i.incident_id: i.verdict for i in body.items}, who, True)}
 
     @r.post("/api/gate/incidents/{incident_id}")
     def gate_decide(incident_id: int, body: GateBody, who: str = Depends(require_gate)):

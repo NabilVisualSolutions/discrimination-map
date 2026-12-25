@@ -232,7 +232,7 @@
   "ip.tabData": "Données et graphiques",
   "ip.tabList": "Incidents et rapports NVS",
   "ip.back": "Retour à la carte",
-  "ip.caveat": "Ces chiffres montrent ce que nous avons collecté, pas la fréquence réelle de ces incidents. Plus de publications dans une langue ou un lieu donnent plus de fiches. La plupart des fiches sont des pistes non vérifiées. Les fiches sans lieu connu sont comptées ici, mais n'apparaissent pas sur la carte. Leur texte reste masqué jusqu'à vérification.",
+  "ip.caveat": "Ces chiffres montrent ce que nous avons collecté, pas la fréquence réelle de ces incidents. Plus de publications dans une langue ou un lieu donnent plus de fiches. La plupart des fiches sont des pistes non vérifiées. Un logiciel écarte les publications qui ne décrivent pas un incident, et il peut se tromper. Les fiches sans lieu connu n'apparaissent pas sur la carte, et leur texte reste masqué jusqu'à vérification.",
   "ip.csv": "Télécharger en CSV",
   "ip.error": "Impossible de charger les données. Veuillez réessayer.",
   "ip.retry": "Réessayer",

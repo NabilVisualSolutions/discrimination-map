@@ -116,6 +116,15 @@ CREATE TABLE IF NOT EXISTS incident_log (
     at           INTEGER NOT NULL
 );
 
+-- Is a collected post about a real incident, or is it opinion, politics and so
+-- on? An agent's judgement. It only decides what the research page lists.
+CREATE TABLE IF NOT EXISTS incident_sorting (
+    incident_id  INTEGER PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE,
+    verdict      TEXT NOT NULL,            -- real | not | unsure
+    actor        TEXT NOT NULL,
+    at           INTEGER NOT NULL
+);
+
 -- Bumped by triggers on every change to a report or an incident, whoever makes
 -- it, so the cached public list can never outlive a takedown or a dismissal.
 CREATE TABLE IF NOT EXISTS incident_rev (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL);
@@ -125,7 +134,7 @@ INSERT OR IGNORE INTO incident_rev (id, n) VALUES (1, 0);
 
 def _triggers() -> str:
     out = []
-    for table in ("reports", "incidents", "incident_sources"):
+    for table in ("reports", "incidents", "incident_sources", "incident_sorting"):
         for op in ("INSERT", "UPDATE", "DELETE"):
             # A report not grouped yet is in no list. Without this, each post the
             # collector stores would make the next visitor rebuild everything.
@@ -464,6 +473,7 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
                 f" FROM reports WHERE incident_id IS NOT NULL AND {where}"):
             leads[_root(r["incident_id"], merged)].append(r)
         n_src = dict(conn.execute("SELECT incident_id, COUNT(*) FROM incident_sources GROUP BY incident_id").fetchall())
+        verdicts = dict(conn.execute("SELECT incident_id, verdict FROM incident_sorting").fetchall())
         out = []
         for inc in conn.execute("SELECT * FROM incidents WHERE merged_into IS NULL AND review != 'rejected'"):
             group = leads.get(inc["id"], [])
@@ -478,7 +488,7 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
             x = _compose(inc, group, n_src.get(inc["id"], 0))
             if unread:      # blank here, so that search, CSV and agents cannot reach it either
                 x.update(title="", place=None, law=None, report_id=None, lat=None, lon=None)
-            out.append({**x, "unread": unread})
+            out.append({**x, "unread": unread, "verdict": verdicts.get(inc["id"])})
     out.sort(key=lambda x: (x["ts"], x["id"]), reverse=True)
     with _cache_lock:
         _cache[reviewer] = (rev, out)
@@ -558,6 +568,17 @@ def _ts_of(when: str) -> int:
 def revision() -> int:
     with db._conn() as conn:
         return conn.execute("SELECT n FROM incident_rev WHERE id = 1").fetchone()["n"]
+
+
+def is_real(x: dict[str, Any]) -> bool:
+    """Does the research page list it (owner decision 2026-12-25: real incidents
+    only)? What a person filed or checked always counts. A collected post judged
+    not to be an incident does not, and one without a place must be judged real."""
+    if x["review"] != "lead" or x["user_filed"]:
+        return True
+    if x["verdict"] in ("real", "not"):
+        return x["verdict"] == "real"
+    return x["lat"] is not None
 
 
 def query(items: Iterable[dict[str, Any]], *, q: str = "", category: str = "", country: str = "",
@@ -853,7 +874,7 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
             cands = [r["id"] for r in conn.execute(
                 "SELECT id FROM incidents WHERE review = 'candidate' ORDER BY id") if r["id"] not in busy]
             ranked = sorted((x for x in snap.values() if x["review"] == "lead" and x["id"] not in busy and not x["raw"]
-                             and not x["unread"] and x["category"] != "far_right_mention"), key=lambda x: (-x["n_leads"], -x["ts"]))
+                             and not x["unread"] and x["verdict"] != "not" and x["category"] != "far_right_mention"), key=lambda x: (-x["n_leads"], -x["ts"]))
             todo = [i for i in cands + [x["id"] for x in ranked] if (i in done) == (role == "investigator")]
             for iid in todo[:n]:
                 given = conn.execute("SELECT given FROM chunk_items WHERE incident_id = ?"
@@ -868,6 +889,49 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
         conn.executemany("UPDATE incidents SET claimed_until = ?, claimed_by = ? WHERE id = ?",
                          [(now + CLAIM_S, agent, t["incident_id"]) for t in out])
     return out
+
+
+_handed: dict[int, float] = {}      # incident -> until when an agent has it for sorting
+SORT_LEASE_S = 1800
+
+
+def to_sort(n: int, context: bool = False) -> list[dict[str, Any]]:
+    """The next collected posts nobody has judged yet, with their text. Never what
+    a person filed. The catch-all category only with `context`."""
+    now = time.time()
+    snap = snapshot(False)
+    with _cache_lock:
+        for i in [i for i, until in _handed.items() if until < now]:
+            del _handed[i]
+        open_ = [x for x in snap if x["verdict"] is None and x["review"] == "lead" and not x["user_filed"]
+                 and (context or x["category"] != "far_right_mention") and x["id"] not in _handed]
+        # Those without a place first: they are off the page until judged.
+        ids = [x["id"] for x in sorted(open_, key=lambda x: x["lat"] is not None)][:n]
+        _handed.update({i: now + SORT_LEASE_S for i in ids})
+    out = []
+    with db._conn() as conn:
+        for i in ids:
+            posts = [dict(r) for r in conn.execute(
+                "SELECT source, title, substr(body, 1, 600) AS text, category, place, url FROM reports"
+                f" WHERE incident_id = ? AND source != 'user' AND {_PUBLIC} ORDER BY id LIMIT 3", (i,))]
+            out.append({"incident_id": i, "posts": posts})
+    return out
+
+
+def sort_leads(verdicts: dict[int, str], actor: str, overwrite: bool = False) -> int:
+    """Store judgements. An agent's first one stays; the gate may overwrite it."""
+    now, n = int(time.time()), 0
+    with db._conn() as conn:
+        for iid, verdict in verdicts.items():
+            n += conn.execute(
+                "INSERT INTO incident_sorting (incident_id, verdict, actor, at)"
+                " SELECT id, ?, ?, ? FROM incidents WHERE id = ? ON CONFLICT(incident_id) DO "
+                + ("UPDATE SET verdict = excluded.verdict, actor = excluded.actor, at = excluded.at"
+                   if overwrite else "NOTHING"), (verdict, actor, now, iid)).rowcount
+    with _cache_lock:
+        for iid in verdicts:
+            _handed.pop(iid, None)
+    return n
 
 
 def _last_note(conn: sqlite3.Connection, incident_id: int) -> Optional[str]:
