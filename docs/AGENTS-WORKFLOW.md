@@ -65,6 +65,7 @@ same, because nobody may check their own draft.
 X-Agent-Token: $DXMAP_AGENT_TOKEN
 X-Agent-Name: hermes-<profile>        (a-z 0-9 _ . -)
 Content-Type: application/json
+User-Agent: dxmap-agent/1.0            (Python's default name is refused with 403, code 1010)
 ```
 
 | Step | Call | Body |
