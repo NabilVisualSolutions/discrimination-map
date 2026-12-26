@@ -114,6 +114,7 @@ Answer it in the new draft.
               "supports": "which statement this page supports"}]}
 ```
 
+The answer to a draft carries its `lat` and `lon`; `null` means no pin was found.
 Leave `lat` and `lon` empty unless a source gives the spot. The map then looks up
 the street or the town in `place`, written from small to large: `Jebensstraße,
 Berlin-Charlottenburg, DE` or `Cemetery, Goch, North Rhine-Westphalia, DE`. When it finds only the state, it answers 422.

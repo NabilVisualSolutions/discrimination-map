@@ -391,7 +391,9 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
             d["lat"], d["lon"] = geolocate.coarsen(d["lat"], d["lon"])  # the address is not even stored
         for k in ("title", "summary", "targeted", "outcome"):
             d[k] = strip_handles(d[k])
-        return {"draft_id": _run(incidents.add_draft, body.incident_id, who, "investigator", d)}
+        # With the pin, so the agent can see where the written place landed.
+        return {"draft_id": _run(incidents.add_draft, body.incident_id, who, "investigator", d),
+                "lat": d["lat"], "lon": d["lon"]}
 
     @r.post("/api/agent/checks", status_code=201)
     def agent_check(body: CheckBody, who: str = Depends(require_agent)):
