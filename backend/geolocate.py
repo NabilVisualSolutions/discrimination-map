@@ -520,6 +520,25 @@ _US_STATES = frozenset("""AL AK AZ AR CA CO CT FL GA HI ID IL IA KS KY LA ME MD 
     NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC""".split())
 
 
+def _written_country(parts: list[str]) -> str:
+    """Take the country off the end of a written place, as a code. "" when the
+    last part is not a country. "UK" means "GB"."""
+    if len(parts) < 2:
+        return ""
+    last = parts[-1]
+    if re.fullmatch(r"[A-Z]{2}", last):
+        parts.pop()
+        return "GB" if last == "UK" else last
+    _load_world()
+    name = last.lower()
+    if name == "georgia":           # far more often the US state here
+        return ""
+    cc = next((c for c, names in _COUNTRY_NAMES.items() if name in names), "")
+    if cc:
+        parts.pop()
+    return cc
+
+
 def from_place(place: str) -> Optional[tuple[float, float, str]]:
     """Offline lookup of a written place, "Cemetery, Goch, North Rhine-Westphalia, DE".
 
@@ -528,17 +547,21 @@ def from_place(place: str) -> Optional[tuple[float, float, str]]:
     `from_offline` would settle for the region named next to it. Falls back to
     the region (`_is_coarse`) when no part is a known town."""
     parts = [p.strip() for p in place.split(",") if p.strip()]
-    cc = parts.pop() if len(parts) > 1 and re.fullmatch(r"[A-Z]{2}", parts[-1]) else ""
+    cc = _written_country(parts)
     for part in reversed(parts):
         plain = re.sub(r"[()]", "", part)          # "Frankfurt (Oder)"
         hit = from_offline(f"in {plain}, {cc}" if cc else f"in {plain}")
-        if hit is None or _is_coarse(hit):
-            continue
-        # "Paris, Texas, US" is not Paris, FR.
-        tail = hit[2].rsplit(", ", 1)[-1]
-        if cc and re.fullmatch(r"[A-Z]{2}", tail) and tail != cc and not (cc == "US" and tail in _US_STATES):
-            continue
-        return hit
+        if hit is not None and not _is_coarse(hit):
+            # "Paris, Texas, US" is not Paris, FR.
+            tail = hit[2].rsplit(", ", 1)[-1]
+            tail = "GB" if tail == "UK" else tail
+            if not (cc and re.fullmatch(r"[A-Z]{2}", tail) and tail != cc
+                    and not (cc == "US" and tail in _US_STATES)):
+                return hit
+        # The town of that name in the written country: "Belleville, Ontario, CA".
+        for lat, lon, disp, _pop, kind, where in _load_world().get(plain.lower(), []):
+            if kind == "c" and where == cc:
+                return lat, lon, disp
     whole = from_offline(f"in {place}")
     return whole if whole is not None and _is_coarse(whole) else None
 
