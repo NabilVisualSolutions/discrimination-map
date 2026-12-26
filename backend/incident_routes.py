@@ -452,7 +452,13 @@ def pin(place: str, category: str, private: bool) -> dict[str, Any]:
     centre of the town (`town_only`). ValueError when only the state is found
     although a town is named: that pin would stand in the middle of the state,
     up to hundreds of kilometres away, and look like the town."""
-    hit = geolocate.from_place(place)
+    us = geolocate.us_town_and_state(place)
+    if us:
+        hit = geolocate.in_us_state(*us)
+        if hit is None:     # a same-named town in another state must not get the pin
+            raise ValueError(f"{us[0]} could not be found in {us[1]} just now. Give lat and lon, or try again")
+    else:
+        hit = geolocate.from_place(place)
     if hit is None:
         return {"lat": None, "lon": None, "town_only": True}
     if geolocate._is_coarse(hit):

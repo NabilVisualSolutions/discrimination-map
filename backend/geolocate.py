@@ -539,6 +539,37 @@ def _written_country(parts: list[str]) -> str:
     return cc
 
 
+_US_STATE_NAMES = dict(p.split(" ", 1) for p in (
+    "AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming").split("|"))
+
+
+def us_town_and_state(place: str) -> Optional[tuple[str, str]]:
+    """("Aurora", "Illinois") for "Aurora, Illinois, US" or "..., IL, US"."""
+    parts = [p.strip() for p in place.split(",") if p.strip()]
+    cc = _written_country(parts)
+    if cc not in ("", "US") or len(parts) < 2:
+        return None
+    state = parts[-1]
+    if cc == "US":
+        state = _US_STATE_NAMES.get(state, state)
+    elif state.lower() == "georgia":            # without "US" it is as often the country
+        return None
+    state = {n.lower(): n for n in _US_STATE_NAMES.values()}.get(state.lower())
+    return (parts[-2], state) if state else None
+
+
+def in_us_state(town: str, state: str) -> Optional[tuple[float, float, str]]:
+    """The town in that state, from Nominatim. The offline table keeps one town
+    of a name per country, so "Aurora, Illinois" would land in Colorado."""
+    try:
+        found = nominatim_search(f"{town}, {state}, United States", 1)
+    except NominatimBusy:
+        return None
+    if not found:
+        return None
+    return float(found[0]["lat"]), float(found[0]["lon"]), f"{town}, US"
+
+
 def from_place(place: str) -> Optional[tuple[float, float, str]]:
     """Offline lookup of a written place, "Cemetery, Goch, North Rhine-Westphalia, DE".
 
