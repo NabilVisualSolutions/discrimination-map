@@ -951,3 +951,21 @@ def test_the_answer_to_a_draft_says_where_the_pin_landed():
     iid = candidate()["incident_id"]
     r = submit(iid, draft(lat=None, lon=None, place="Belleville, Ontario, Canada"))
     assert r.status_code == 201 and (round(r.json()["lat"]), round(r.json()["lon"])) == (44, -77)
+
+
+def test_a_us_town_is_pinned_in_its_own_state(monkeypatch):
+    import geolocate
+    assert geolocate.us_town_and_state("Aurora, IL, US") == ("Aurora", "Illinois")
+    assert geolocate.us_town_and_state("Springfield, Missouri") == ("Springfield", "Missouri")
+    assert geolocate.us_town_and_state("Tbilisi, Georgia") is None and geolocate.us_town_and_state("Jerusalem, IL") is None
+    asked = []
+    monkeypatch.setattr(geolocate, "nominatim_search",
+                        lambda q, *a, **k: asked.append(q) or [{"lat": "41.76", "lon": "-88.32"}])
+    iid = candidate()["incident_id"]
+    r = submit(iid, draft(lat=None, lon=None, place="Aurora, Illinois, US"))
+    assert r.status_code == 201 and (r.json()["lat"], r.json()["lon"]) == (41.76, -88.32)
+    assert asked[0] == "Aurora, Illinois, United States"
+    # Nothing found: refused, never pinned on the Aurora in Colorado.
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda *a, **k: [])
+    r = submit(iid, draft(lat=None, lon=None, place="Aurora, Illinois, US"), researched=False)
+    assert r.status_code == 422, r.text
