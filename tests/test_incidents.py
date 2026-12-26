@@ -945,3 +945,9 @@ def test_a_written_place_stays_in_its_own_country():
     assert at("London, England, GB") == "London, UK"
     assert at("Goch, Germany") == at("Goch, DE")
     assert at("Trappes, France") == "Trappes, FR"
+
+
+def test_the_answer_to_a_draft_says_where_the_pin_landed():
+    iid = candidate()["incident_id"]
+    r = submit(iid, draft(lat=None, lon=None, place="Belleville, Ontario, Canada"))
+    assert r.status_code == 201 and (round(r.json()["lat"]), round(r.json()["lon"])) == (44, -77)
