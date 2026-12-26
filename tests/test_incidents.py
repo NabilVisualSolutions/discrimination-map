@@ -934,3 +934,14 @@ def test_a_merged_entry_neither_moves_the_pin_nor_loses_later_posts():
     incidents.assign_new()
     assert group_of(c) == other, "it joins the merged entry"
     assert client.get(f"/api/incidents/{keep}").json()["n_leads"] == 3 and listed()["total"] == 1
+
+
+def test_a_written_place_stays_in_its_own_country():
+    import geolocate
+    at = lambda p: (geolocate.from_place(p) or (0, 0, None))[2]
+    assert at("Belleville, Ontario, Canada") == at("Belleville, Ontario, CA") == "Belleville, CA"
+    assert at("Toronto, Ontario, Canada") == "Toronto, CA"
+    assert at("Manchester, GB") == at("Manchester, UK") == "Manchester, UK"
+    assert at("London, England, GB") == "London, UK"
+    assert at("Goch, Germany") == at("Goch, DE")
+    assert at("Trappes, France") == "Trappes, FR"
