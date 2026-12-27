@@ -166,9 +166,10 @@ class SortBody(BaseModel):
 
 
 class GateBody(BaseModel):
-    action: Literal["pass", "return", "reject", "merge", "restore"]
+    action: Literal["pass", "return", "reject", "merge", "restore", "split"]
     draft_id: int | None = None
     into: int | None = None
+    report_id: int | None = None      # split: the post that gets its own entry
     note: str = Field(default="", max_length=1000)
 
 
@@ -432,6 +433,11 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
             raise HTTPException(status_code=422, detail="draft_id is required")
         if body.action == "merge" and body.into is None:
             raise HTTPException(status_code=422, detail="into is required")
+        if body.action == "split":
+            if body.report_id is None:
+                raise HTTPException(status_code=422, detail="report_id is required")
+            return {"id": incident_id, "action": "split",
+                    "new_id": _run(incidents.split, incident_id, body.report_id, who, body.note)}
         if body.action == "pass":
             _run(incidents.pass_gate, incident_id, body.draft_id, who, body.note)
         elif body.action == "return":
