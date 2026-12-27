@@ -969,3 +969,19 @@ def test_a_us_town_is_pinned_in_its_own_state(monkeypatch):
     monkeypatch.setattr(geolocate, "nominatim_search", lambda *a, **k: [])
     r = submit(iid, draft(lat=None, lon=None, place="Aurora, Illinois, US"), researched=False)
     assert r.status_code == 422, r.text
+
+
+def test_the_gate_can_split_off_a_post_that_was_grouped_wrongly():
+    a = lead("Moschee in Halle beschmiert, Polizei ermittelt")
+    b = lead("A man's kippah was knocked off in Midtown", place="New York, US")
+    incidents.assign_new()
+    keep, other = group_of(a), group_of(b)
+    assert gate(other, action="merge", into=keep).status_code == 200
+    assert gate(keep, action="split", report_id=999999).status_code == 404
+    assert gate(keep, action="split").status_code == 422
+    r = gate(keep, action="split", report_id=b)
+    assert r.status_code == 200, r.text
+    new = r.json()["new_id"]
+    assert group_of(b) == new and {x["id"] for x in listed()["incidents"]} == {keep, new}
+    assert client.get(f"/api/incidents/{keep}").json()["n_leads"] == 1
+    assert gate(keep, action="split", report_id=a).status_code == 409

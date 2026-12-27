@@ -1139,6 +1139,31 @@ def restore(incident_id: int, actor: str) -> None:
         _log(conn, incident_id, actor, "restore", str(row["merged_into"] or ""))
 
 
+def split(incident_id: int, report_id: int, actor: str, note: str = "") -> int:
+    """Give one post that was grouped wrongly its own entry. Returns its id.
+    Undone by merging the two."""
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        merged = {r["id"]: r["merged_into"] for r in conn.execute(
+            "SELECT id, merged_into FROM incidents WHERE merged_into IS NOT NULL")}
+        r = conn.execute("SELECT source, title, body, url, place, incident_id, COALESCE(occurred_at, created_at) AS ts"
+                         " FROM reports WHERE id = ?", (report_id,)).fetchone()
+        if r is None or r["incident_id"] is None or _root(r["incident_id"], merged) != _root(incident_id, merged):
+            raise LookupError("no such post in this incident")
+        members = [i for i in {r["incident_id"], _root(incident_id, merged), *merged}
+                   if _root(i, merged) == _root(incident_id, merged)]
+        marks = ",".join("?" for _ in members)
+        if conn.execute(f"SELECT COUNT(*) FROM reports WHERE incident_id IN ({marks})", members).fetchone()[0] < 2:
+            raise GateError("it is the only post of this incident")
+        f = features(r["title"], r["body"], r["url"], r["place"])
+        new = conn.execute("INSERT INTO incidents (place, group_key, first_seen, last_seen, created_at)"
+                           " VALUES (?, ?, ?, ?, ?)",
+                           (r["place"], json.dumps(f), r["ts"], r["ts"], int(time.time()))).lastrowid
+        conn.execute("UPDATE reports SET incident_id = ? WHERE id = ?", (new, report_id))
+        _log(conn, _root(incident_id, merged), actor, "split", json.dumps({"report": report_id, "to": new, "note": note}))
+    return new
+
+
 def merge(incident_id: int, into: int, actor: str, note: str = "") -> None:
     """Point one incident at another. Refuses loops and closed targets."""
     with db._conn() as conn:

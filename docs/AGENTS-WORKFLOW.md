@@ -137,7 +137,8 @@ Agents never get it.
 - `POST /api/gate/incidents/{id}` with `{"action": ...}`:
   `pass` (`draft_id`), `return` (`draft_id`, `note`; also calls back a passed
   draft no volunteer has decided on), `merge` (`into`),
-  `reject` (`note`), `restore`.
+  `reject` (`note`), `restore`, `split` (`report_id`: a post grouped wrongly
+  gets its own entry).
 - `POST /api/gate/sorting` corrects a judgement; same body as the agents' call.
 - `GET /api/gate/leads?after=0&n=500` lists what the research page shows
   unchecked, with each entry's first post, to find repeats of one event. Merge
