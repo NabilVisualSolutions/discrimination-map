@@ -65,8 +65,9 @@ export function ReportModal({
       : null
   )
   const [sensitiveOk, setSensitiveOk] = useState(false)
-  // Exact spot or only the area: the reporter decides, nothing is chosen for them.
-  const [blurChoice, setBlurChoice] = useState<boolean | null>(null)
+  // Exact spot or only the area: the reporter decides. "Area" is preselected
+  // for sensitive categories only; elsewhere nothing is chosen for them.
+  const [blurPicked, setBlurChoice] = useState<boolean | null>(null)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ id: number; status: string; edit_token: string } | null>(null)
@@ -76,6 +77,7 @@ export function ReportModal({
   const [widgetKey, setWidgetKey] = useState(0)
 
   const isSensitive = [...cats].some((c) => SENSITIVE.has(c))
+  const blurChoice = blurPicked ?? (isSensitive ? true : null)
   const showExact = blurChoice === false
   const toggleCat = (k: string) =>
     setCats((s) => {
