@@ -179,3 +179,11 @@ the database or a right to delete.
 
 If a free model tier ends, the profiles fall back to the local model. It is
 slower, so fewer incidents get done. The rules stay the same.
+
+## Partner sources
+
+Owner decision, 28 December 2026: an incident taken from a partner source (an
+organisation that records incidents) may show only the rough location that
+source publishes, such as a district or region. No partner feed is imported
+yet, and draft pins still need a street or town, so whoever adds the first
+feed has to let those entries through at the source's precision.

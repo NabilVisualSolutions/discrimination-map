@@ -64,7 +64,7 @@ Ingress-style: every point in a category joins one connected network via a minim
 
 `CATEGORIES` in `backend/lawref.py`: 10 Germany/StGB-specific (drive `_INDICATORS` regex classification + `STATUTES`), 9 broader global (UI-only), 1 `solidarity_event` (UI-only, star icon not dot, explicitly excluded from `SENSITIVE_CATEGORIES`). Adding a category is free-text on `reports.category` — no migration needed, just add the dict entry + i18n key (`cat.<key>`) in all 4 languages.
 
-`SENSITIVE_CATEGORIES` (`sexual_violence`, `harassment`) get a wider radius (5 km instead of 500 m) when the reporter chose to blur. The report form asks exact spot or area and preselects nothing, for any category.
+`SENSITIVE_CATEGORIES` (`sexual_violence`, `harassment`) get a wider radius (5 km instead of 500 m) when the reporter chose to blur. The report form asks exact spot or area and preselects "area" for these two categories only; the reporter can change it, and other categories have nothing preselected.
 
 ## Local dev
 
