@@ -1016,3 +1016,27 @@ def test_an_agent_pins_a_collected_incident_to_the_spot_its_sources_name(monkeyp
     assert (got["lat"], got["lon"], got["town_centre"]) == (51.49, 11.96, False)
     assert got["place"] == "Kleine Ulrichstraße, Halle, DE" and not got["fuzzed"]   # no house number
     assert pins[group_of(b)]["town_centre"] is True
+
+
+def test_pins_take_a_town_alone_the_same_venue_name_and_no_drafted_incident(monkeypatch):
+    import geolocate
+    monkeypatch.setattr(geolocate, "from_place", lambda p: (51.48, 11.97, "Halle") if "Halle" in p else None)
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [
+        {"class": "amenity", "type": "fuel", "name": "Sol Tankstelle", "lat": "51.481", "lon": "11.971"},
+        {"class": "amenity", "type": "school", "name": "Haus der Kulturen", "lat": "51.482", "lon": "11.972"}])
+    town = (51.48, 11.97, "Halle")
+    assert geolocate.venue_in_town("Bahnhof Sol, Halle, DE", town) is None
+    assert geolocate.venue_in_town("Haus der Kulturen, Halle, DE", town) == (51.482, 11.972)
+    incidents._pinning.clear()     # leases outlive the per-test database
+    a = lead("Angriff in Halle gemeldet", place="Germany")
+    b = lead("Drohbrief an Verein", ts=NOW - 40 * DAY, place="Germany")
+    incidents.assign_new()
+    with db._conn() as c:
+        c.execute("INSERT INTO incident_drafts (incident_id, role, agent, payload, state, created_at)"
+                  " VALUES (?, 'investigator', 'x', '{}', 'ready', ?)", (group_of(b), NOW))
+    assert [x["incident_id"] for x in client.get("/api/agent/pins", headers=agent()).json()["items"]] == [group_of(a)]
+    r = client.post("/api/agent/pins", headers=agent(), json={"items": [
+        {"incident_id": i, "place": "Halle, DE", "url": "https://n.example/1"} for i in (group_of(a), group_of(b))]})
+    assert [x["result"] for x in r.json()["results"]] == ["town", "refused"]
+    pins = {x["id"]: x for x in client.get("/api/incidents/map").json()["incidents"]}
+    assert pins[group_of(a)]["place"] == "Halle, DE" and pins[group_of(a)]["town_centre"]

@@ -495,7 +495,11 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
             leads[_root(r["incident_id"], merged)].append(r)
         n_src = dict(conn.execute("SELECT incident_id, COUNT(*) FROM incident_sources GROUP BY incident_id").fetchall())
         verdicts = dict(conn.execute("SELECT incident_id, verdict FROM incident_sorting").fetchall())
-        pins = {r["incident_id"]: r for r in conn.execute("SELECT * FROM incident_pins WHERE lat IS NOT NULL")}
+        # Once an incident has a draft, the draft and the gate decide what is shown:
+        # a street they withhold must not come back through a looked-up pin.
+        pins = {r["incident_id"]: r for r in conn.execute(
+            "SELECT * FROM incident_pins WHERE lat IS NOT NULL AND incident_id NOT IN"
+            " (SELECT incident_id FROM incident_drafts WHERE role = 'investigator')")}
         out = []
         for inc in conn.execute("SELECT * FROM incidents WHERE merged_into IS NULL AND review != 'rejected'"):
             group = leads.get(inc["id"], [])
@@ -989,7 +993,9 @@ def unpinned(n: int) -> list[dict[str, Any]]:
     now = time.time()
     snap = snapshot(False)
     with db._conn() as conn:
-        looked = {r[0] for r in conn.execute("SELECT incident_id FROM incident_pins")}
+        looked = {r[0] for r in conn.execute(
+            "SELECT incident_id FROM incident_pins UNION SELECT incident_id FROM incident_drafts"
+            " WHERE role = 'investigator'")}
     with _cache_lock:
         for i in [i for i, until in _pinning.items() if until < now]:
             del _pinning[i]
@@ -1007,6 +1013,12 @@ def unpinned(n: int) -> list[dict[str, Any]]:
             out.append({"incident_id": x["id"], "date": x["date"], "place": x["place"],
                         "category": x["category"], "posts": posts})
     return out
+
+
+def has_draft(incident_id: int) -> bool:
+    with db._conn() as conn:
+        return conn.execute("SELECT 1 FROM incident_drafts WHERE incident_id = ? AND role = 'investigator'",
+                            (incident_id,)).fetchone() is not None
 
 
 def can_pin(x: dict[str, Any]) -> bool:

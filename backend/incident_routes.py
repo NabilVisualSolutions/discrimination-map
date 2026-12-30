@@ -490,7 +490,7 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
 def _look_up(x: Optional[dict], p: Pin, who: str) -> str:
     """Place one incident as exactly as its sources allow: exact | town | none |
     refused. The stored spot comes from the geocoder, never from the agent."""
-    if x is None or not incidents.can_pin(x):
+    if x is None or not incidents.can_pin(x) or incidents.has_draft(x["id"]):
         return "refused"
     if p.private or not p.place:
         incidents.store_pin(p.incident_id, who)
@@ -502,16 +502,24 @@ def _look_up(x: Optional[dict], p: Pin, who: str) -> str:
     first = re.sub(r"^\d+[a-z]?\s+|\s+\d+[a-z]?$", "", first.strip(), flags=re.I)
     place = first + sep + rest
     town = geolocate.from_place(rest.strip() or place)
+    town_alone = False
     if town is None or geolocate._is_coarse(town):
+        # "Town, CC": the first part is the town and only the country follows.
+        town = geolocate.from_place(place)
+        town_alone = town is not None and not geolocate._is_coarse(town) and not geolocate._STREET.search(first)
+        if not town_alone:
+            town = None
+    if town is None:
         incidents.store_pin(p.incident_id, who, url=p.url)
         return "none"
-    spot = geolocate.street_in_town(place, town) or geolocate.venue_in_town(place, town)
+    spot = None if town_alone else (geolocate.street_in_town(place, town) or geolocate.venue_in_town(place, town))
     if spot:
         incidents.store_pin(p.incident_id, who, place, spot, True, p.url)
         return "exact"
     # No street or building found. A town still beats a pin in the middle of a country.
     if x["lat"] is None or (x["place"] and _area_only(x["place"])):
-        incidents.store_pin(p.incident_id, who, rest.strip() or place, (town[0], town[1]), False, p.url)
+        written = place if town_alone else rest.strip()
+        incidents.store_pin(p.incident_id, who, written, (town[0], town[1]), False, p.url)
         return "town"
     incidents.store_pin(p.incident_id, who, url=p.url)
     return "none"

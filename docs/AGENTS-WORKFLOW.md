@@ -199,4 +199,6 @@ the news about the event, then `POST /api/agent/pins` with `place` as
 out when no page names one; never guess. Set `private` for a home or shelter.
 The server geocodes, drops house numbers, refuses dwellings, and never takes
 sexual violence or harassment. What a person filed and what a volunteer
-approved are never moved.
+approved are never moved, nor is anything that has a draft. A town alone
+("Town, CC") replaces only a country or region pin. A venue must carry the
+same name on OpenStreetMap.
