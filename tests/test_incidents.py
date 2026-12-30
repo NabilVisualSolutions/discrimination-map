@@ -989,7 +989,7 @@ def test_the_gate_can_split_off_a_post_that_was_grouped_wrongly():
 
 def test_an_agent_pins_a_collected_incident_to_the_spot_its_sources_name(monkeypatch):
     import geolocate
-    monkeypatch.setattr(geolocate, "from_place",
+    monkeypatch.setattr(geolocate, "town_of",
                         lambda p: (51.48, 11.97, "Halle") if "Halle" in p else None)
     monkeypatch.setattr(geolocate, "street_in_town",
                         lambda p, t: (51.4900, 11.9600) if "straße" in p else None)
@@ -1020,7 +1020,7 @@ def test_an_agent_pins_a_collected_incident_to_the_spot_its_sources_name(monkeyp
 
 def test_pins_take_a_town_alone_the_same_venue_name_and_no_drafted_incident(monkeypatch):
     import geolocate
-    monkeypatch.setattr(geolocate, "from_place", lambda p: (51.48, 11.97, "Halle") if "Halle" in p else None)
+    monkeypatch.setattr(geolocate, "town_of", lambda p: (51.48, 11.97, "Halle") if "Halle" in p else None)
     monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [
         {"class": "amenity", "type": "fuel", "name": "Sol Tankstelle", "lat": "51.481", "lon": "11.971"},
         {"class": "amenity", "type": "school", "name": "Haus der Kulturen", "lat": "51.482", "lon": "11.972"}])
@@ -1040,3 +1040,13 @@ def test_pins_take_a_town_alone_the_same_venue_name_and_no_drafted_incident(monk
     assert [x["result"] for x in r.json()["results"]] == ["town", "refused"]
     pins = {x["id"]: x for x in client.get("/api/incidents/map").json()["incidents"]}
     assert pins[group_of(a)]["place"] == "Halle, DE" and pins[group_of(a)]["town_centre"]
+
+
+def test_a_town_missing_offline_is_taken_from_nominatim_only_when_there_is_one(monkeypatch):
+    import geolocate
+    monkeypatch.setattr(geolocate, "from_place", lambda p: None)
+    hit = {"class": "place", "name": "Kleinort", "lat": "51.0", "lon": "12.0"}
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [hit])
+    assert geolocate.town_of("Kleinort, DE")[:2] == (51.0, 12.0)
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [hit, {**hit, "lat": "54.0"}])
+    assert geolocate.town_of("Kleinort, DE") is None

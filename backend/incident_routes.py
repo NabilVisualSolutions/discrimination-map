@@ -501,11 +501,11 @@ def _look_up(x: Optional[dict], p: Pin, who: str) -> str:
     first, sep, rest = p.place.partition(",")
     first = re.sub(r"^\d+[a-z]?\s+|\s+\d+[a-z]?$", "", first.strip(), flags=re.I)
     place = first + sep + rest
-    town = geolocate.from_place(rest.strip() or place)
+    town = geolocate.town_of(rest.strip() or place)
     town_alone = False
     if town is None or geolocate._is_coarse(town):
         # "Town, CC": the first part is the town and only the country follows.
-        town = geolocate.from_place(place)
+        town = geolocate.town_of(place)
         town_alone = town is not None and not geolocate._is_coarse(town) and not geolocate._STREET.search(first)
         if not town_alone:
             town = None
