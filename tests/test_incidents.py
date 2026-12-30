@@ -985,3 +985,34 @@ def test_the_gate_can_split_off_a_post_that_was_grouped_wrongly():
     assert group_of(b) == new and {x["id"] for x in listed()["incidents"]} == {keep, new}
     assert client.get(f"/api/incidents/{keep}").json()["n_leads"] == 1
     assert gate(keep, action="split", report_id=a).status_code == 409
+
+
+def test_an_agent_pins_a_collected_incident_to_the_spot_its_sources_name(monkeypatch):
+    import geolocate
+    monkeypatch.setattr(geolocate, "from_place",
+                        lambda p: (51.48, 11.97, "Halle") if "Halle" in p else None)
+    monkeypatch.setattr(geolocate, "street_in_town",
+                        lambda p, t: (51.4900, 11.9600) if "straße" in p else None)
+    monkeypatch.setattr(geolocate, "venue_in_town", lambda p, t: None)
+    a = lead("Fenster an Moschee in Halle eingeworfen")
+    b = lead("Hakenkreuz am Rathaus Halle entdeckt", ts=NOW - 40 * DAY)
+    c = lead("Belästigung in Halle gemeldet", ts=NOW - 80 * DAY, category="harassment")
+    incidents.assign_new()
+    todo = client.get("/api/agent/pins", headers=agent()).json()["items"]
+    ids = {x["incident_id"] for x in todo}
+    assert ids == {group_of(a), group_of(b)} and todo[0]["posts"][0]["url"]
+
+    def send(rid, **kw):
+        r = client.post("/api/agent/pins", headers=agent(), json={"items": [{"incident_id": group_of(rid), **kw}]})
+        assert r.status_code == 201, r.text
+        return r.json()["results"][0]["result"]
+
+    assert send(a, place="Kleine Ulrichstraße 12, Halle, DE") == "refused"       # no source
+    assert send(c, place="Merseburger Straße, Halle, DE", url="https://n.example/c") == "refused"
+    assert send(a, place="Kleine Ulrichstraße 12, Halle, DE", url="https://n.example/a") == "exact"
+    assert send(b) == "none"
+    pins = {x["id"]: x for x in client.get("/api/incidents/map").json()["incidents"]}
+    got = pins[group_of(a)]
+    assert (got["lat"], got["lon"], got["town_centre"]) == (51.49, 11.96, False)
+    assert got["place"] == "Kleine Ulrichstraße, Halle, DE" and not got["fuzzed"]   # no house number
+    assert pins[group_of(b)]["town_centre"] is True

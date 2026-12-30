@@ -37,6 +37,7 @@ from typing import Any, Iterable, Optional
 from urllib.parse import urlparse
 
 import db
+import security
 import geolocate
 import rssfeeds
 from rssfeeds import url_key
@@ -125,6 +126,19 @@ CREATE TABLE IF NOT EXISTS incident_sorting (
     at           INTEGER NOT NULL
 );
 
+-- Where a collected incident happened, looked up by an agent in what sources
+-- published. lat NULL: looked, and no source names a street or building.
+CREATE TABLE IF NOT EXISTS incident_pins (
+    incident_id  INTEGER PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE,
+    place        TEXT,
+    lat          REAL,
+    lon          REAL,
+    exact        INTEGER NOT NULL DEFAULT 0,   -- 1: the street or building, 0: its town
+    source_url   TEXT,
+    actor        TEXT NOT NULL,
+    at           INTEGER NOT NULL
+);
+
 -- Bumped by triggers on every change to a report or an incident, whoever makes
 -- it, so the cached public list can never outlive a takedown or a dismissal.
 CREATE TABLE IF NOT EXISTS incident_rev (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL);
@@ -134,7 +148,7 @@ INSERT OR IGNORE INTO incident_rev (id, n) VALUES (1, 0);
 
 def _triggers() -> str:
     out = []
-    for table in ("reports", "incidents", "incident_sources", "incident_sorting"):
+    for table in ("reports", "incidents", "incident_sources", "incident_sorting", "incident_pins"):
         for op in ("INSERT", "UPDATE", "DELETE"):
             # A report not grouped yet is in no list. Without this, each post the
             # collector stores would make the next visitor rebuild everything.
@@ -481,6 +495,7 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
             leads[_root(r["incident_id"], merged)].append(r)
         n_src = dict(conn.execute("SELECT incident_id, COUNT(*) FROM incident_sources GROUP BY incident_id").fetchall())
         verdicts = dict(conn.execute("SELECT incident_id, verdict FROM incident_sorting").fetchall())
+        pins = {r["incident_id"]: r for r in conn.execute("SELECT * FROM incident_pins WHERE lat IS NOT NULL")}
         out = []
         for inc in conn.execute("SELECT * FROM incidents WHERE merged_into IS NULL AND review != 'rejected'"):
             group = leads.get(inc["id"], [])
@@ -493,6 +508,11 @@ def _snapshot(reviewer: bool) -> list[dict[str, Any]]:
                 unread = not readable and not checked
                 group = group if unread else readable
             x = _compose(inc, group, n_src.get(inc["id"], 0))
+            found = pins.get(inc["id"])
+            # A volunteer's approval and a person's own choice both beat a looked-up pin.
+            if found and not unread and x["review"] == "lead" and not x["user_filed"]:
+                x.update(lat=found["lat"], lon=found["lon"], place=found["place"], country=country_of(found["place"]),
+                         own_location=True, town_only=not found["exact"])
             if unread:      # blank here, so that search, CSV and agents cannot reach it either
                 x.update(title="", place=None, law=None, report_id=None, lat=None, lon=None)
             out.append({**x, "unread": unread, "verdict": verdicts.get(inc["id"])})
@@ -901,6 +921,7 @@ def claim(agent: str, role: str, n: int) -> list[dict[str, Any]]:
 
 
 _handed: dict[int, float] = {}      # incident -> until when an agent has it for sorting
+_pinning: dict[int, float] = {}     # the same, for looking up the exact spot
 SORT_LEASE_S = 1800
 
 
@@ -960,6 +981,48 @@ def listed_leads(after: int = 0, n: int = 500) -> list[dict[str, Any]]:
     return [{"incident_id": x["id"], "date": x["date"], "place": x["place"], "category": x["category"],
              "links": x["n_leads"], **{k: posts[x["id"]][k] for k in ("title", "text", "url")}}
             for x in pick if x["id"] in posts]
+
+
+def unpinned(n: int) -> list[dict[str, Any]]:
+    """Collected incidents whose exact spot nobody has looked up yet, newest
+    first. Never what a person filed, never sexual violence or harassment."""
+    now = time.time()
+    snap = snapshot(False)
+    with db._conn() as conn:
+        looked = {r[0] for r in conn.execute("SELECT incident_id FROM incident_pins")}
+    with _cache_lock:
+        for i in [i for i, until in _pinning.items() if until < now]:
+            del _pinning[i]
+        pick = [x for x in snap if can_pin(x) and x["id"] not in looked and x["id"] not in _pinning][:n]
+        _pinning.update({x["id"]: now + SORT_LEASE_S for x in pick})
+    with db._conn() as conn:
+        merged = {r["id"]: r["merged_into"] for r in conn.execute(
+            "SELECT id, merged_into FROM incidents WHERE merged_into IS NOT NULL")}
+        out = []
+        for x in pick:
+            ids = [x["id"], *(i for i in merged if _root(i, merged) == x["id"])]
+            posts = [dict(r) for r in conn.execute(
+                "SELECT title, substr(body, 1, 600) AS text, url FROM reports WHERE source != 'user'"
+                f" AND incident_id IN ({','.join('?' for _ in ids)}) AND {_PUBLIC} ORDER BY id LIMIT 4", ids)]
+            out.append({"incident_id": x["id"], "date": x["date"], "place": x["place"],
+                        "category": x["category"], "posts": posts})
+    return out
+
+
+def can_pin(x: dict[str, Any]) -> bool:
+    return bool(x["review"] == "lead" and not x["user_filed"] and not x["unread"] and x["verdict"] != "not"
+                and x["category"] != "far_right_mention"
+                and not any(security.is_sensitive(c) for c in x["categories"]))
+
+
+def store_pin(incident_id: int, actor: str, place: Optional[str] = None, spot: Optional[tuple[float, float]] = None,
+              exact: bool = False, url: Optional[str] = None) -> None:
+    with db._conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO incident_pins (incident_id, place, lat, lon, exact, source_url, actor, at)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (incident_id, place if spot else None, spot[0] if spot else None, spot[1] if spot else None,
+                      int(exact and bool(spot)), url, actor, int(time.time())))
+        _log(conn, incident_id, actor, "pin", place if spot else "no exact place")
 
 
 def _last_note(conn: sqlite3.Connection, incident_id: int) -> Optional[str]:

@@ -214,6 +214,7 @@
   "inc.happened": "survenu le",
   "inc.stated": "signalé pour le",
   "inc.collected": "première publication collectée le",
+  "inc.areaOnly": "pays ou région seulement, lieu exact inconnu",
   "inc.townCentre": "centre-ville, lieu exact inconnu",
   "inc.nvs": "Rapport NVS",
   "inc.checkedOn": "Sources vérifiées et rapport approuvé par un bénévole le {{date}}",

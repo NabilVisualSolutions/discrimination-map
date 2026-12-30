@@ -189,3 +189,14 @@ organisation that records incidents) may show only the rough location that
 source publishes, such as a district or region. No partner feed is imported
 yet, and draft pins still need a street or town, so whoever adds the first
 feed has to let those entries through at the source's precision.
+
+## Exact spots
+
+Owner request, 30 December 2026: show each incident's exact location.
+`GET /api/agent/pins` hands out collected incidents; open the post's link and
+the news about the event, then `POST /api/agent/pins` with `place` as
+"Street or venue, Town, CC" and `url`, the page that names it. Leave `place`
+out when no page names one; never guess. Set `private` for a home or shelter.
+The server geocodes, drops house numbers, refuses dwellings, and never takes
+sexual violence or harassment. What a person filed and what a volunteer
+approved are never moved.
