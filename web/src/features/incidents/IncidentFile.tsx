@@ -124,7 +124,7 @@ export function IncidentFile({ id, pin, categories, actions, full }: {
           </span>
         ))}
         <span className="tag"><ReviewBadge r={{ status: x.review === "human" ? "verified" : "unverified", human_verified: x.review === "human", incident: x }} /></span>
-        {x.lat != null && <span className="tag">{x.fuzzed ? t("detail.approx") : x.town_centre ? t("inc.townCentre") : t("detail.exact")}</span>}
+        {x.lat != null && <span className="tag">{x.fuzzed ? t("detail.approx") : x.area_only ? t("inc.areaOnly") : x.town_centre ? t("inc.townCentre") : t("detail.exact")}</span>}
       </div>
 
       {f?.nvs_report ? (

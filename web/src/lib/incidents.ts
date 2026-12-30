@@ -25,6 +25,7 @@ export interface Pin {
   /** One person's report, read by a volunteer, with no other source. */
   account?: boolean
   town_centre: boolean
+  area_only?: boolean
   /** collected without a place and read by nobody: the text stays hidden */
   unread?: boolean
   fuzzed?: boolean

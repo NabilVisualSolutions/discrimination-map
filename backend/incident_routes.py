@@ -12,6 +12,7 @@ A draft goes live only when a signed-in volunteer approves it
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import os
 import re
@@ -28,7 +29,7 @@ import security
 AGENT_TOKEN = os.environ.get("DXMAP_AGENT_TOKEN", "").strip()
 GATE_TOKEN = os.environ.get("DXMAP_GATE_TOKEN", "").strip()
 
-MAP_LIMIT = 2000        # pins on the map; the all-incidents page has the rest
+MAP_LIMIT = 20_000      # pins on the map; the all-incidents page has the rest
 CSV_LIMIT = 50_000
 _NAME = r"^[a-z0-9][a-z0-9_.\-]{1,39}$"
 
@@ -180,6 +181,23 @@ class VolunteerBody(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class Pin(BaseModel):
+    incident_id: int
+    place: str | None = Field(default=None, max_length=200)   # "Street or venue, Town, CC"; none published: leave out
+    url: str | None = Field(default=None, max_length=500)     # the page that says so
+    private: bool = False                                     # a home or a shelter
+
+
+class PinBody(BaseModel):
+    items: list[Pin] = Field(min_length=1, max_length=20)
+
+
+@functools.lru_cache(maxsize=8192)
+def _area_only(place: str) -> bool:
+    parts = [x.strip() for x in place.split(",") if x.strip()]
+    return geolocate.names_only_a_region(place) or (len(parts) == 1 and bool(geolocate._written_country(parts)))
+
+
 def make_router(public_point: Callable, strip_handles: Callable, normalise_categories: Callable) -> APIRouter:
     r = APIRouter()
 
@@ -190,7 +208,10 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         """An incident as this visitor may see it."""
         y = {k: v for k, v in x.items() if k not in ("own_location", "show_exact", "user_filed", "private_place", "raw", "verdict")}
         # A collected lead is placed at the centre of the town its text names.
-        y["town_centre"] = not x["own_location"] and not x["user_filed"] and x["lat"] is not None
+        y["town_centre"] = x.get("town_only", not x["own_location"]) and not x["user_filed"] and x["lat"] is not None
+        # A pin in the middle of a country or state stands for the whole of it.
+        y["area_only"] = bool(y["town_centre"] and x["place"] and _area_only(x["place"]))
+        y.pop("town_only", None)
         # One person told us and nothing else mentions it: the map draws it as an account.
         y["account"] = bool(x["user_filed"] and not x["raw"] and not x.get("n_sources"))
         if reviewer:
@@ -411,6 +432,17 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
     def agent_sort(body: SortBody, who: str = Depends(require_agent)):
         return {"stored": incidents.sort_leads({i.incident_id: i.verdict for i in body.items}, who)}
 
+    @r.get("/api/agent/pins")
+    def agent_to_pin(n: int = Query(default=10, ge=1, le=40), _: str = Depends(require_agent)):
+        """Collected incidents whose exact spot is still to be looked up."""
+        return {"items": incidents.unpinned(n)}
+
+    @r.post("/api/agent/pins", status_code=201)
+    def agent_pin(body: PinBody, who: str = Depends(require_agent)):
+        by_id = {x["id"]: x for x in incidents.snapshot(False)}
+        return {"results": [{"incident_id": p.incident_id, "result": _look_up(by_id.get(p.incident_id), p, who)}
+                            for p in body.items]}
+
     # ---- the gate ---------------------------------------------------------- #
 
     @r.get("/api/gate/drafts")
@@ -451,6 +483,36 @@ def make_router(public_point: Callable, strip_handles: Callable, normalise_categ
         return {"id": incident_id, "action": body.action}
 
     return r
+
+
+def _look_up(x: Optional[dict], p: Pin, who: str) -> str:
+    """Place one incident as exactly as its sources allow: exact | town | none |
+    refused. The stored spot comes from the geocoder, never from the agent."""
+    if x is None or not incidents.can_pin(x):
+        return "refused"
+    if p.private or not p.place:
+        incidents.store_pin(p.incident_id, who)
+        return "none"
+    if not (p.url or "").startswith(("https://", "http://")):
+        return "refused"
+    # Never a house number: the street is as close as a pin goes.
+    first, sep, rest = p.place.partition(",")
+    first = re.sub(r"^\d+[a-z]?\s+|\s+\d+[a-z]?$", "", first.strip(), flags=re.I)
+    place = first + sep + rest
+    town = geolocate.from_place(rest.strip() or place)
+    if town is None or geolocate._is_coarse(town):
+        incidents.store_pin(p.incident_id, who, url=p.url)
+        return "none"
+    spot = geolocate.street_in_town(place, town) or geolocate.venue_in_town(place, town)
+    if spot:
+        incidents.store_pin(p.incident_id, who, place, spot, True, p.url)
+        return "exact"
+    # No street or building found. A town still beats a pin in the middle of a country.
+    if x["lat"] is None or (x["place"] and _area_only(x["place"])):
+        incidents.store_pin(p.incident_id, who, rest.strip() or place, (town[0], town[1]), False, p.url)
+        return "town"
+    incidents.store_pin(p.incident_id, who, url=p.url)
+    return "none"
 
 
 def pin(place: str, category: str, private: bool) -> dict[str, Any]:

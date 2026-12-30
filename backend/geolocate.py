@@ -623,6 +623,33 @@ def street_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple
     return None
 
 
+# What a venue search may return: places the public goes to, never a dwelling.
+_VENUE_CLASSES = {"amenity", "shop", "tourism", "leisure", "office", "railway", "highway", "historic",
+                  "man_made", "aeroway", "public_transport", "building", "craft", "healthcare"}
+_DWELLINGS = {"house", "residential", "apartments", "detached", "semidetached_house", "terrace", "dormitory"}
+
+
+def venue_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple[float, float]]:
+    """The spot of a named building, venue or street in `town`, for "Name, Town".
+    None for dwellings, for areas, and for a hit in another town."""
+    first, _, rest = place.partition(",")
+    if not first.strip() or not rest.strip():
+        return None
+    try:
+        found = nominatim_search(f"{first.strip()}, {rest.strip()}", 3)
+    except NominatimBusy:
+        return None
+    for hit in found or []:
+        kind, typ = hit.get("class"), hit.get("type")
+        # A "residential" highway is a street; a "residential" building is a home.
+        if kind not in _VENUE_CLASSES or (kind == "building" and typ in _DWELLINGS | {"yes"}):
+            continue
+        lat, lon = float(hit["lat"]), float(hit["lon"])
+        if math.hypot(lat - town[0], (lon - town[1]) * math.cos(math.radians(town[0]))) * 111.2 <= _TOWN_RADIUS_KM:
+            return round(lat, 5), round(lon, 5)
+    return None
+
+
 def names_only_a_region(place: str) -> bool:
     """True when every part of a written place is a country, state or Land."""
     parts = [p.strip() for p in place.split(",") if p.strip()]
