@@ -598,6 +598,32 @@ def from_place(place: str) -> Optional[tuple[float, float, str]]:
     return whole if whole is not None and _is_coarse(whole) else None
 
 
+def town_of(written: str) -> Optional[tuple[float, float, str]]:
+    """The town of "Town, State, US" or "Town, CC". A town the offline table
+    lacks is asked of Nominatim, and taken only when every place of that name
+    there is the same spot: two "French Camp"s give nothing."""
+    us = us_town_and_state(written)
+    if us:
+        return in_us_state(*us)
+    hit = from_place(written)
+    if hit is not None and not _is_coarse(hit):
+        return hit
+    name, _, rest = written.partition(",")
+    if not rest.strip() or names_only_a_region(name.strip()):
+        return hit
+    try:
+        found = nominatim_search(written, 5)
+    except NominatimBusy:
+        return hit
+    spots = [(float(f["lat"]), float(f["lon"])) for f in found or []
+             if f.get("class") in ("place", "boundary")
+             and _name_words(str(f.get("name") or f.get("display_name", "").split(",")[0])) == _name_words(name)]
+    if not spots or any(math.hypot(a - spots[0][0], (b - spots[0][1]) * math.cos(math.radians(a))) * 111.2
+                        > _TOWN_RADIUS_KM for a, b in spots):
+        return hit
+    return spots[0][0], spots[0][1], written
+
+
 _STREET = re.compile(r"(stra(ß|ss)e|platz|allee|weg|damm|ufer|ring|gasse|chaussee|promenade|brücke|markt|tor)\b"
                      r"|\b(street|road|avenue|square|station|gate|rue|place|boulevard|via|piazza|calle|plaza)\b", re.I)
 _TOWN_RADIUS_KM = 25
