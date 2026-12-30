@@ -195,7 +195,9 @@ class PinBody(BaseModel):
 @functools.lru_cache(maxsize=8192)
 def _area_only(place: str) -> bool:
     parts = [x.strip() for x in place.split(",") if x.strip()]
-    return geolocate.names_only_a_region(place) or (len(parts) == 1 and bool(geolocate._written_country(parts)))
+    if len(parts) == 1 and (parts[0] == "Palestine" or geolocate._written_country(["", parts[0]])):
+        return True                 # a bare country name, also outside the old gazetteer
+    return geolocate.names_only_a_region(place)
 
 
 def make_router(public_point: Callable, strip_handles: Callable, normalise_categories: Callable) -> APIRouter:
