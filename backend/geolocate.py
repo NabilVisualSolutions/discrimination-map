@@ -667,12 +667,15 @@ def _name_words(text: str) -> set[str]:
     return set(re.findall(r"\w+", plain)) - _FILLER
 
 
-def venue_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple[float, float]]:
+def venue_in_town(place: str, town: tuple[float, float, str],
+                  skip: frozenset = frozenset()) -> Optional[tuple[float, float]]:
     """The spot of a named building, venue or street in `town`, for "Name, Town".
     None for dwellings, for areas, and for a hit in another town."""
     first, _, rest = place.partition(",")
     if not first.strip() or not rest.strip():
         return None
+    if _STREET.search(first) and re.search(r"\s(?:/|and|und|&)\s", first):
+        return None     # two streets are a corner (street_in_town), not a building's name
     try:
         found = nominatim_search(f"{first.strip()}, {rest.strip()}", 3)
     except NominatimBusy:
@@ -680,7 +683,7 @@ def venue_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple[
     for hit in found or []:
         kind, typ = hit.get("class"), hit.get("type")
         # A "residential" highway is a street; a "residential" building is a home.
-        if kind not in _VENUE_CLASSES or (kind == "building" and typ in _DWELLINGS | {"yes"}):
+        if typ in skip or kind not in _VENUE_CLASSES or (kind == "building" and typ in _DWELLINGS | {"yes"}):
             continue
         # The same name, not merely something nearby that the search offered.
         named = _name_words(str(hit.get("name") or hit.get("display_name", "").split(",")[0]))
