@@ -796,7 +796,6 @@ def test_a_street_of_the_same_name_in_another_town_is_not_taken(monkeypatch):
 @pytest.mark.parametrize("place, category, private", [
     ("Grevener Straße, Münster, North Rhine-Westphalia, DE", "other", True),
     ("Hauptstraße, Bayreuth, Bavaria, DE", "sexual_violence", False),
-    ("Municipal cemetery, Goch, North Rhine-Westphalia, DE", "banned_symbol", False),
 ])
 def test_private_sensitive_and_vague_places_are_never_looked_up_outside(monkeypatch, place, category, private):
     asked = nominatim(monkeypatch, (51.96, 7.62))
@@ -1058,3 +1057,15 @@ def test_two_streets_are_pinned_only_where_they_meet(monkeypatch):
                         lambda q, *a, **k: [dict(zip(("lat", "lon"), map(str, far[q.split(",")[0]])))])
     p = incident_routes.pin("Kreutzigerstraße and Boxhagener Straße, Berlin-Friedrichshain, DE", "racism", False)
     assert p["town_only"]
+
+
+def test_a_draft_is_pinned_at_a_named_building_but_never_a_school(monkeypatch):
+    def search(q, *a, **k):
+        name = q.split(",")[0]
+        typ = "school" if "School" in name else "place_of_worship"
+        return [{"class": "amenity", "type": typ, "name": name, "lat": "52.5201", "lon": "13.4051"}]
+    monkeypatch.setattr(incident_routes.geolocate, "nominatim_search", search)
+    p = incident_routes.pin("Haus des Friedens, Berlin, DE", "racism", False)
+    assert p == {"lat": 52.5201, "lon": 13.4051, "town_only": False}
+    assert incident_routes.pin("Anna School, Berlin, DE", "racism", False)["town_only"]
+    assert incident_routes.pin("Haus des Friedens, Berlin, DE", "racism", True)["town_only"]

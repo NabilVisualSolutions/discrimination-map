@@ -544,7 +544,10 @@ def pin(place: str, category: str, private: bool) -> dict[str, Any]:
             raise ValueError(f"only {hit[2]} was found for this place. Write it as 'Town, State, DE',"
                              " give lat and lon, or name only the state")
     elif not private and not security.is_sensitive(category):
-        spot = geolocate.street_in_town(place, hit)
+        # A named building too (a mosque, a shop); never a school, which points
+        # to children.
+        spot = geolocate.street_in_town(place, hit) or geolocate.venue_in_town(
+            place, hit, frozenset({"school", "kindergarten", "childcare"}))
         if spot:
             return {"lat": spot[0], "lon": spot[1], "town_only": False}
     return {"lat": hit[0], "lon": hit[1], "town_only": True}
