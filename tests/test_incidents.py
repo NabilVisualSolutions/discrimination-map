@@ -784,7 +784,7 @@ def test_a_named_street_is_pinned_in_place(monkeypatch):
     assert p == {"lat": 52.5069, "lon": 13.3322, "town_only": False}
     assert asked == ["Jebensstraße, Berlin-Charlottenburg, DE"]
     incident_routes.pin("Kreutzigerstraße and Boxhagener Straße, Berlin-Friedrichshain, DE", "racism", False)
-    assert asked[-1] == "Kreutzigerstraße, Berlin-Friedrichshain, DE"
+    assert asked[-2:] == ["Kreutzigerstraße, Berlin-Friedrichshain, DE", "Boxhagener Straße, Berlin-Friedrichshain, DE"]
 
 
 def test_a_street_of_the_same_name_in_another_town_is_not_taken(monkeypatch):
@@ -1050,3 +1050,11 @@ def test_a_town_missing_offline_is_taken_from_nominatim_only_when_there_is_one(m
     assert geolocate.town_of("Kleinort, DE")[:2] == (51.0, 12.0)
     monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [hit, {**hit, "lat": "54.0"}])
     assert geolocate.town_of("Kleinort, DE") is None
+
+
+def test_two_streets_are_pinned_only_where_they_meet(monkeypatch):
+    far = {"Kreutzigerstraße": (52.5135, 13.4600), "Boxhagener Straße": (52.5300, 13.5000)}
+    monkeypatch.setattr(incident_routes.geolocate, "nominatim_search",
+                        lambda q, *a, **k: [dict(zip(("lat", "lon"), map(str, far[q.split(",")[0]])))])
+    p = incident_routes.pin("Kreutzigerstraße and Boxhagener Straße, Berlin-Friedrichshain, DE", "racism", False)
+    assert p["town_only"]

@@ -634,9 +634,11 @@ def street_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple
     the place names no street, nothing is found, or the hit is in another town.
     Only for places that sources published; never call it for a private place."""
     first, _, rest = place.partition(",")
-    first = re.split(r"\s+(?:/|and|und|&)\s+", first.strip())[0]
+    first, *second = re.split(r"\s+(?:/|and|und|&)\s+", first.strip())[:2]
     if not rest or not _STREET.search(first):
         return None
+    if second and _STREET.search(second[0]):
+        return _corner(first, second[0], rest.strip(), town)
     for around in (rest.strip(), town[2]):
         try:
             found = nominatim_search(f"{first}, {around}", 1)
@@ -689,6 +691,26 @@ def venue_in_town(place: str, town: tuple[float, float, str]) -> Optional[tuple[
         if math.hypot(lat - town[0], (lon - town[1]) * math.cos(math.radians(town[0]))) * 111.2 <= _TOWN_RADIUS_KM:
             return round(lat, 5), round(lon, 5)
     return None
+
+
+_CORNER_KM = 0.3
+
+
+def _corner(a: str, b: str, around: str, town: tuple[float, float, str]) -> Optional[tuple[float, float]]:
+    """Where two named streets meet. The first segment found for one of them can
+    be kilometres from the other, so None unless two segments lie close."""
+    try:
+        found = [nominatim_search(f"{street}, {around}", 10) or [] for street in (a, b)]
+    except NominatimBusy:
+        return None
+    def km(x: tuple[float, float], y: tuple[float, float]) -> float:
+        return math.hypot(x[0] - y[0], (x[1] - y[1]) * math.cos(math.radians(x[0]))) * 111.2
+    spots = [[(float(h["lat"]), float(h["lon"])) for h in hits] for hits in found]
+    pairs = [(km(p, q), p) for p in spots[0] for q in spots[1] if km(p, (town[0], town[1])) <= _TOWN_RADIUS_KM]
+    if not pairs or min(pairs)[0] > _CORNER_KM:
+        return None
+    lat, lon = min(pairs)[1]
+    return round(lat, 5), round(lon, 5)
 
 
 def names_only_a_region(place: str) -> bool:
