@@ -598,6 +598,16 @@ def from_place(place: str) -> Optional[tuple[float, float, str]]:
     return whole if whole is not None and _is_coarse(whole) else None
 
 
+_SETTLEMENTS = {"city", "town", "village", "hamlet", "municipality", "suburb"}
+
+
+def _is_settlement(hit: dict) -> bool:
+    """A town or village, not a district, county or state."""
+    if hit.get("class") == "place":
+        return hit.get("type") in _SETTLEMENTS
+    return hit.get("class") == "boundary" and hit.get("addresstype") in _SETTLEMENTS
+
+
 def town_of(written: str) -> Optional[tuple[float, float, str]]:
     """The town of "Town, State, US" or "Town, CC". A town the offline table
     lacks is asked of Nominatim, and taken only when every place of that name
@@ -616,7 +626,7 @@ def town_of(written: str) -> Optional[tuple[float, float, str]]:
     except NominatimBusy:
         return hit
     spots = [(float(f["lat"]), float(f["lon"])) for f in found or []
-             if f.get("class") in ("place", "boundary")
+             if _is_settlement(f)
              and _name_words(str(f.get("name") or f.get("display_name", "").split(",")[0])) == _name_words(name)]
     if not spots or any(math.hypot(a - spots[0][0], (b - spots[0][1]) * math.cos(math.radians(a))) * 111.2
                         > _TOWN_RADIUS_KM for a, b in spots):

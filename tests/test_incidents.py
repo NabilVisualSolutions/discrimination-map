@@ -1044,7 +1044,7 @@ def test_pins_take_a_town_alone_the_same_venue_name_and_no_drafted_incident(monk
 def test_a_town_missing_offline_is_taken_from_nominatim_only_when_there_is_one(monkeypatch):
     import geolocate
     monkeypatch.setattr(geolocate, "from_place", lambda p: None)
-    hit = {"class": "place", "name": "Kleinort", "lat": "51.0", "lon": "12.0"}
+    hit = {"class": "place", "type": "village", "name": "Kleinort", "lat": "51.0", "lon": "12.0"}
     monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [hit])
     assert geolocate.town_of("Kleinort, DE")[:2] == (51.0, 12.0)
     monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [hit, {**hit, "lat": "54.0"}])
@@ -1073,6 +1073,17 @@ def test_a_draft_is_pinned_at_a_named_building_but_never_a_school(monkeypatch):
 
 def test_a_draft_place_missing_offline_is_pinned_at_the_village(monkeypatch):
     monkeypatch.setattr(incident_routes.geolocate, "nominatim_search", lambda q, *a, **k: [
-        {"class": "place", "name": "Kleindorfszentbal\u00e1zs", "lat": "46.5883", "lon": "16.9195"}])
+        {"class": "place", "type": "village", "name": "Kleindorfszentbal\u00e1zs", "lat": "46.5883", "lon": "16.9195"}])
     p = incident_routes.pin("Kleindorfszentbal\u00e1zs, HU", "racism", False)
     assert p == {"lat": 46.5883, "lon": 16.9195, "town_only": True}
+
+
+def test_a_district_is_not_taken_for_a_town(monkeypatch):
+    import geolocate
+    monkeypatch.setattr(geolocate, "from_place", lambda p: None)
+    district = {"class": "boundary", "type": "administrative", "addresstype": "county",
+                "name": "Grosskreis", "lat": "51.3", "lon": "8.3"}
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [district])
+    assert geolocate.town_of("Grosskreis, DE") is None
+    monkeypatch.setattr(geolocate, "nominatim_search", lambda q, n: [{**district, "addresstype": "village"}])
+    assert geolocate.town_of("Grosskreis, DE")[:2] == (51.3, 8.3)
