@@ -1069,3 +1069,10 @@ def test_a_draft_is_pinned_at_a_named_building_but_never_a_school(monkeypatch):
     assert p == {"lat": 52.5201, "lon": 13.4051, "town_only": False}
     assert incident_routes.pin("Anna School, Berlin, DE", "racism", False)["town_only"]
     assert incident_routes.pin("Haus des Friedens, Berlin, DE", "racism", True)["town_only"]
+
+
+def test_a_draft_place_missing_offline_is_pinned_at_the_village(monkeypatch):
+    monkeypatch.setattr(incident_routes.geolocate, "nominatim_search", lambda q, *a, **k: [
+        {"class": "place", "name": "Kleindorfszentbal\u00e1zs", "lat": "46.5883", "lon": "16.9195"}])
+    p = incident_routes.pin("Kleindorfszentbal\u00e1zs, HU", "racism", False)
+    assert p == {"lat": 46.5883, "lon": 16.9195, "town_only": True}
