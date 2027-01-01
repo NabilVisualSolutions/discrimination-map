@@ -536,7 +536,8 @@ def pin(place: str, category: str, private: bool) -> dict[str, Any]:
         if hit is None:     # a same-named town in another state must not get the pin
             raise ValueError(f"{us[0]} could not be found in {us[1]} just now. Give lat and lon, or try again")
     else:
-        hit = geolocate.from_place(place)
+        # town_of also asks Nominatim for a village the offline table lacks.
+        hit = geolocate.town_of(place)
     if hit is None:
         return {"lat": None, "lon": None, "town_only": True}
     if geolocate._is_coarse(hit):
